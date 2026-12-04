@@ -87,6 +87,7 @@ def parse_args(argv=None):
         "settings_subtitles": None,
         "subtitles_disabled": None,
         "ignore_no_subtitles": False,
+        "keep_tracks": False,
         "timestamp": False,
         "test_mode": False,
         "a_stream": None,
@@ -165,6 +166,14 @@ def parse_args(argv=None):
                         help="Proceed without subtitles if English track not found.",
                         action="store_true")
 
+    parser.add_argument("-kt", "--keep_tracks",
+                        help="Keep every audio track (AAC stereo, the language's one is the default) and every "
+                             "text subtitle track (mov_text) as tracks of their own, and burn nothing in. An "
+                             "English .srt next to the video comes along. Picture subtitles (PGS, VobSub) cannot "
+                             "go into an mp4 and are left out. The mp4 muxer flags the first subtitle track as "
+                             "default whatever is asked.",
+                        action="store_true")
+
     parser.add_argument("-ts", "--timestamp",
                         help="Burn in the time from the start, mm:ss (hh:mm:ss for an hour or longer), "
                              "in the top right corner, with a progress bar under it.",
@@ -202,6 +211,7 @@ def parse_args(argv=None):
     cfg["overwrite"] = args.yes
     cfg["subtitles_disabled"] = args.subtitles_disabled
     cfg["ignore_no_subtitles"] = args.ignore_no_subtitles
+    cfg["keep_tracks"] = args.keep_tracks
     cfg["timestamp"] = args.timestamp
     if args.quality is not None: cfg["quality"] = args.quality
     if args.size_target is not None: cfg["size_target"] = args.size_target
@@ -544,6 +554,45 @@ def pick_subtitles(streams):
     i, s = min(text, key=rank)
     return i, "inside, subtitle track %d %s" % (i + 1, tag(s, "title") or tag(s, "language"))
 
+def keep_audio(cfg, streams):
+    """For --keep_tracks: (the indexes of every audio stream, the position of the default one among them, why).
+    The default is the track the other profiles would take (the wanted language, --astream, --audio_enforce),
+    else the first; ([], 0, why) when the video has no audio at all."""
+    audio = [s["index"] for s in streams if s.get("codec_type") == "audio"]
+    if not audio:
+        return [], 0, "no audio tracks"
+    astream = cfg["a_stream"] or pick_audio(cfg, streams)[0]
+    wanted = int(astream.split(":")[1]) if astream and re.fullmatch(r"0:\d+", astream) else None
+    default = audio.index(wanted) if wanted in audio else 0
+    return audio, default, "all %d, track %d is the default" % (len(audio), default + 1)
+
+def keep_subtitles(streams):
+    """For --keep_tracks: (the indexes of the text subtitle streams, the picture ones that cannot go into an mp4)."""
+    subs = [s for s in streams if s.get("codec_type") == "subtitle"]
+    return ([s["index"] for s in subs if s.get("codec_name") in TEXT_SUBS],
+            [s["index"] for s in subs if s.get("codec_name") not in TEXT_SUBS])
+
+def keep_options(audio, default, subs, external_subs):
+    """The ffmpeg options of --keep_tracks: (audio, subtitles). Every audio stream goes to AAC stereo with
+    its language and title, only the default one marked; the subtitle streams (and an external .srt, taken as
+    English, which is how best_subtitles picks it) to mov_text. No subtitle is asked to be the default, but the
+    mp4 muxer marks the first track of every kind as default whatever is asked (checked with ffmpeg 9.1), so
+    the first subtitle track carries the flag; a player decides whether that shows it."""
+    opts_a = []
+    for n, index in enumerate(audio):
+        opts_a += ["-map", "0:%d" % index]
+    opts_a += ["-c:a", "aac", "-ac", "2"]
+    for n in range(len(audio)):
+        opts_a += ["-disposition:a:%d" % n, "default" if n == default else "0"]
+    opts_s = []
+    for index in subs:
+        opts_s += ["-map", "0:%d" % index]
+    if external_subs:
+        opts_s += ["-map", "1:0", "-metadata:s:s:%d" % len(subs), "language=eng"]
+    if subs or external_subs:
+        opts_s += ["-c:s", "mov_text", "-disposition:s", "0"]
+    return opts_a, opts_s
+
 def video_filters(cfg, width, height):
     """Crop and scale for --video_fit, or --max_height and --settings_video."""
     if cfg["video_fit"] is None:
@@ -737,7 +786,8 @@ def convert_one(cfg, e):
     print("INFO: OK: found video track 0:%d Resolution %sx%s" % (v["index"], v.get("width"), v.get("height")))
 
     burn, si = False, None
-    if not cfg["subtitles_disabled"]:
+    keep = cfg["keep_tracks"]  # every track stays a track of its own, nothing is burnt in
+    if not cfg["subtitles_disabled"] and not keep:
         if ext_subs:
             burn = True
             item["subtitles"] = "external " + relpath(ext_subs, root)
@@ -756,7 +806,10 @@ def convert_one(cfg, e):
             print("INFO: OK: subtitles", item["subtitles"])
 
     ext_audio = None
-    if cfg["a_stream"]:
+    if keep:
+        keep_ids, keep_default, item["audio"] = keep_audio(cfg, streams)
+        astream = "all" if keep_ids else None
+    elif cfg["a_stream"]:
         astream, item["audio"] = cfg["a_stream"], "set explicitly"
     else:
         astream, item["audio"] = pick_audio(cfg, streams, external_audio(cfg, video))
@@ -766,6 +819,16 @@ def convert_one(cfg, e):
         print("ERR: no audio stream defined or guessed:", item["audio"])
         return dict(item, status="skipped", reason=item["audio"])
     print("INFO: OK: audio track", astream, item["audio"])
+
+    keep_a = keep_s = None
+    if keep:
+        text_ids, picture_ids = keep_subtitles(streams)
+        if picture_ids:
+            print("WRN: picture subtitles cannot go into an mp4, left out: streams", picture_ids)
+        item["subtitles"] = "%d text track%s%s" % (len(text_ids), "" if len(text_ids) == 1 else "s",
+                                                    " and an external one" if ext_subs else "")
+        keep_a, keep_s = keep_options(keep_ids, keep_default, text_ids, ext_subs)
+        print("INFO: OK: subtitles kept as tracks:", item["subtitles"])
 
     try:
         vf = video_filters(cfg, v.get("width") or 0, v.get("height") or 0)
@@ -799,16 +862,16 @@ def convert_one(cfg, e):
 
         common = ["ffmpeg", "-hide_banner", "-nostdin", "-y",
                   "-i", src, *(["-i", audio_src] if ext_audio else []),
+                  *(["-i", subs_src] if keep and ext_subs else []),
                   # Video setting
                   "-map", "0:%d" % v["index"], "-c:v", "libx264",
                   # 8 bits: from a 10-bit source x264 makes High 10, which phones,
                   # browsers and cars do not play
                   "-pix_fmt", "yuv420p",
                   # Audio setting
-                  "-map", astream, "-c:a", "aac",
                   # TODO: extract into param. These key turns sound into stereo
                   # from, say 5.1. Nothing but mono/stereo can be played on iPhone
-                  "-ac", "2",
+                  *(keep_a if keep else ["-map", astream, "-c:a", "aac", "-ac", "2"]),
                   # What the car and players show instead of the release's "1x10 - Release by ..."
                   "-metadata", "title=" + title]
         if vf:
@@ -820,9 +883,11 @@ def convert_one(cfg, e):
             passlog = join(tmp, "pass")
             steps = [("pass 1 ", common + rate + ["-pass", "1", "-passlogfile", passlog, "-an",
                                                    "-f", "null", os.devnull]),
-                     ("pass 2 ", common + rate + ["-pass", "2", "-passlogfile", passlog, "-f", "mp4", part])]
+                     ("pass 2 ", common + rate + ["-pass", "2", "-passlogfile", passlog] + (keep_s or [])
+                      + ["-f", "mp4", part])]
         else:
-            steps = [("", common + ["-preset", "slower", "-crf", str(cfg["quality"]), "-f", "mp4", part])]
+            steps = [("", common + ["-preset", "slower", "-crf", str(cfg["quality"])] + (keep_s or [])
+                      + ["-f", "mp4", part])]
         for label, cmd in steps:
             error = run_ffmpeg(cmd)
             if error:

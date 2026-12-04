@@ -9,6 +9,11 @@
    "about": "English audio, English subtitles burnt in, at most 1080p",
    "args": ["--size_target=1600", "--max_height=1080", "--settings_subtitles=force_style='Fontsize=40'"]
   },
+  "web-raw": {
+   "folder": "0unsort/0web-raw",
+   "about": "as web, but every audio track and every text subtitle track stays a track of its own, nothing is burnt in",
+   "args": ["--size_target=1600", "--max_height=1080", "--keep_tracks"]
+  },
   "web-rus": {
    "folder": "0unsort/0web-rus",
    "results": "web",

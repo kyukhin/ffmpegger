@@ -60,6 +60,7 @@ deepest matching folder wins.
 | Profile | Folder | Result |
 |---|---|---|
 | web | `0unsort/0web` | English audio, English subtitles burnt in, 1600 kbit/s, at most 1080p |
+| web-raw | `0unsort/0web-raw` | as web, but every audio track and every text subtitle track stays a track of its own (`--keep_tracks`), nothing is burnt in |
 | web-rus | `0unsort/0web-rus` | Russian audio, no subtitles, 1600 kbit/s, at most 1080p, into web's folder |
 | bmw | `0unsort/0bmw` | as web, cropped and scaled to the car's 1920x700 screen |
 | bmw-rus | `0unsort/0bmw-rus` | as bmw, Russian audio, no subtitles, into bmw's folder |
@@ -133,6 +134,14 @@ and output folders are not walked. Titles are set in place with mutagen
   ones over SDH over forced, then the bigger file. Without one, an English
   text track inside the video. Picture subtitles (PGS, VobSub) cannot be burnt
   in: such an episode is skipped with that reason
+- **`--keep_tracks`** (`-kt`, the `web-raw` profile) changes both of the above: nothing is burnt in and nothing
+  is picked. Every audio track goes to AAC stereo with its language and title, the wanted language's one
+  (`--audio_lang`, `--astream`, `--audio_enforce` as usual) marked as the default. Every text subtitle track inside
+  the video (and an English `.srt` next to it) becomes a `mov_text` track of its own with its language, so a
+  player such as Jellyfin lets you switch them. Picture subtitles (PGS, VobSub) cannot go into an mp4 and are
+  left out with a warning; a video without subtitles is converted, not skipped. The mp4 muxer flags the first
+  subtitle track as default whatever is asked, so a player may show it unless told otherwise. The clock (`ts`)
+  is still burnt in when asked
 - **Audio**: the track tagged with the wanted language (`--audio_lang`,
   default `eng`). Untagged files (`.avi`): English is taken as the second
   track, other languages as the first; `--audio_enforce N` overrides. A file

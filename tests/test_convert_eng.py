@@ -382,6 +382,77 @@ def test_single_pass_and_video_fit(tmp_path):
     assert probe.stdout.strip() == "160,60"
 
 
+def tracks(path):
+    """(codec_type, codec_name, language, default) of every stream of a file, in order."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                          "stream=codec_type,codec_name:stream_tags=language:stream_disposition=default",
+                          "-of", "json", path], capture_output=True, text=True, check=True).stdout
+    return [(s["codec_type"], s["codec_name"], (s.get("tags") or {}).get("language", ""), s["disposition"]["default"])
+            for s in json.loads(out)["streams"]]
+
+
+def test_keep_audio_default_is_the_wanted_language():
+    streams = [{"index": 0, "codec_type": "video"},
+               {"index": 1, "codec_type": "audio", "tags": {"language": "rus"}},
+               {"index": 2, "codec_type": "audio", "tags": {"language": "eng"}},
+               {"index": 3, "codec_type": "audio", "tags": {"language": "fra"}}]
+    assert ce.keep_audio(cfg(), streams) == ([1, 2, 3], 1, "all 3, track 2 is the default")
+    assert ce.keep_audio(cfg(audio_lang="rus"), streams)[:2] == ([1, 2, 3], 0)
+    assert ce.keep_audio(cfg(a_stream="0:3"), streams)[:2] == ([1, 2, 3], 2)
+    assert ce.keep_audio(cfg(), [streams[0]]) == ([], 0, "no audio tracks")
+
+
+def test_keep_subtitles_leaves_pictures_out():
+    streams = [{"index": 2, "codec_type": "subtitle", "codec_name": "subrip"},
+               {"index": 3, "codec_type": "subtitle", "codec_name": "hdmv_pgs_subtitle"},
+               {"index": 4, "codec_type": "subtitle", "codec_name": "ass"}]
+    assert ce.keep_subtitles(streams) == ([2, 4], [3])
+
+
+def test_keep_options():
+    audio, subs = ce.keep_options([1, 2], 1, [4, 5], None)
+    assert audio == ["-map", "0:1", "-map", "0:2", "-c:a", "aac", "-ac", "2",
+                     "-disposition:a:0", "0", "-disposition:a:1", "default"]
+    assert subs == ["-map", "0:4", "-map", "0:5", "-c:s", "mov_text", "-disposition:s", "0"]
+    # An external .srt is the second input, after the text tracks inside
+    assert "language=eng" in ce.keep_options([1], 0, [4], "/x/y.en.srt")[1]
+    assert ce.keep_options([1], 0, [], None)[1] == []
+
+
+@needs_ffmpeg
+def test_keep_tracks_keeps_every_track(tmp_path):
+    movie = make_video(tmp_path / "m.mkv", audio=("rus", "eng", "fra"), subs=("eng", "rus"))
+    out, report = str(tmp_path / "0out"), str(tmp_path / "report.json")
+    assert ce.main(["-d", movie, "-o", out, "-s", "50", "--keep_tracks", "-r", report]) == 0
+    # The wanted language is the default audio; the default flag of a subtitle is the muxer's business (it flags
+    # the first one whatever is asked), so only its codec and language count
+    got = [t if t[0] != "subtitle" else t[:3] for t in tracks(os.path.join(out, "m.mp4"))]
+    assert got == [("video", "h264", "und", 1),
+                   ("audio", "aac", "rus", 0), ("audio", "aac", "eng", 1), ("audio", "aac", "fra", 0),
+                   ("subtitle", "mov_text", "eng"), ("subtitle", "mov_text", "rus")]
+    e = json.load(open(report))["videos"][0]
+    assert e["status"] == "converted" and e["audio"] == "all 3, track 2 is the default"
+    assert e["subtitles"] == "2 text tracks"
+    # The single pass (no bitrate asked for) takes the same options, and -kt is the short form
+    assert ce.main(["-d", movie, "-o", str(tmp_path / "0out2"), "-q", "30", "-kt"]) == 0
+    assert [t[:3] for t in tracks(str(tmp_path / "0out2" / "m.mp4"))] == [t[:3] for t in tracks(os.path.join(out, "m.mp4"))]
+
+
+@needs_ffmpeg
+def test_keep_tracks_takes_an_external_srt_and_asks_for_no_subtitles(tmp_path):
+    folder = tmp_path / "lib"
+    movie = make_video(folder / "Movie.2020.mkv", audio=("eng",), subs=())
+    with open(str(folder / "Movie.2020.en.srt"), "w") as f:
+        f.write(SRT)
+    out = str(tmp_path / "0out")
+    assert ce.main(["-d", movie, "-o", out, "-s", "50", "--keep_tracks"]) == 0
+    assert [t[:3] for t in tracks(os.path.join(out, "Movie.2020.mp4"))] == [
+        ("video", "h264", "und"), ("audio", "aac", "eng"), ("subtitle", "mov_text", "eng")]
+    # No subtitles at all is no reason to skip, unlike the burning profiles
+    bare = make_video(tmp_path / "bare" / "Bare.mkv", audio=("eng",), subs=())
+    assert ce.main(["-d", bare, "-o", str(tmp_path / "0bare"), "-s", "50", "-kt"]) == 0
+
+
 def test_max_height():
     assert ce.video_filters(cfg(max_height=1080), 3840, 2160) == ["scale=w=-2:h=1080"]
     assert ce.video_filters(cfg(max_height=1080), 1920, 800) == []
