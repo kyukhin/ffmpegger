@@ -536,6 +536,26 @@ def test_last_words_of_the_latest_run(tmp_path):
     assert worker.last_words(str(tmp_path / "missing.log")) == ""
 
 
+def test_last_words_skips_the_command_and_knows_exit_120(tmp_path):
+    # What the log of a run cut off by a dropped share looks like: the last lines only say what was started
+    log = tmp_path / "job.log"
+    log.write_text("=== 1 on pc: convert\nINFO: copied S01.E07.mkv to the local disk, 1.4 GB in 27 s, 54 MB/s\n"
+                   "INFO: video track conversion command is crop=w=1056:h=386,scale=w=1920:h=700\n"
+                   "DBG: video filter setting: ['crop']\nWill do two pass converion as bitrate was specified\n"
+                   "['ffmpeg', '-hide_banner', '-nostdin', '-y']\n")
+    assert worker.last_words(str(log)) == "INFO: copied S01.E07.mkv to the local disk, 1.4 GB in 27 s, 54 MB/s"
+    # The errors convert_eng.py prints start with ERR:
+    log.write_text(log.read_text() + "ERR: FFmpeg pass 1 failed\nINFO: next\n")
+    assert worker.last_words(str(log)) == "ERR: FFmpeg pass 1 failed"
+    # Exit 120 is Python failing to flush: the share dropped; the hint comes first, the last line after it
+    assert worker.why_failed(120, "INFO: copied x").startswith("could not write its output or log, the network share")
+    assert worker.why_failed(120, "INFO: copied x").endswith("exit code 120), last log line: INFO: copied x")
+    assert worker.why_failed(120, "") == ("could not write its output or log, the network share probably dropped "
+                                          "(convert_eng.py exit code 120)")
+    assert worker.why_failed(1, "ERR: boom") == "ERR: boom (convert_eng.py exit code 1)"
+    assert worker.why_failed(1, "") == "convert_eng.py exit code 1"
+
+
 def test_failed_job_says_why(tmp_path):
     lib = tmp_path / "lib"
     touch(lib / "films" / "Cars.BDRemux" / "BDMV" / "STREAM" / "00001.m2ts")

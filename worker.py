@@ -699,9 +699,26 @@ def summary(report_path):
                          for v in r.get("videos", []) if v["status"] in ("skipped", "failed")]}
 
 
+# Lines that say what it was doing, never why it stopped: the ffmpeg command, a note on the filters
+NOISE = ("['", "Will do two pass", "INFO: video track conversion command")
+
+# What a plain exit code means, for the runs that leave no error line (the log itself could not be written)
+EXIT_HINTS = {
+    120: "could not write its output or log, the network share probably dropped",
+}
+
+
+def why_failed(code, words):
+    """The reason shown by the bot: what the exit code means when it is known, then the last line of the log."""
+    hint = EXIT_HINTS.get(code)
+    if hint:
+        return "%s (convert_eng.py exit code %d)%s" % (hint, code, ", last log line: " + words if words else "")
+    return "%s (convert_eng.py exit code %d)" % (words, code) if words else "convert_eng.py exit code %d" % code
+
+
 def last_words(log_path, limit=200):
-    """Why convert_eng.py stopped, from the log of its latest run: the last ERROR line, else the last line
-    that is not debug output."""
+    """Why convert_eng.py stopped, from the log of its latest run: the last ERR/ERROR line, else the last line
+    that is not debug output or a note on the command."""
     try:
         with open(log_path, "rb") as f:
             f.seek(0, os.SEEK_END)
@@ -714,9 +731,10 @@ def last_words(log_path, limit=200):
         line = line.strip()
         if line.startswith("=== "):
             lines = []  # a run starts here, only the latest counts
-        elif line and not line.startswith("DBG"):
+        elif line and not line.startswith(("DBG",) + NOISE):
             lines.append(line)
-    words = ([l for l in lines if l.startswith(("ERROR", "FATAL"))] or lines or [""])[-1]
+    # convert_eng.py writes its errors as "ERR: ..."
+    words = ([l for l in lines if l.startswith(("ERR", "FATAL"))] or lines or [""])[-1]
     return words if len(words) <= limit else words[:limit - 1] + "…"
 
 
@@ -766,8 +784,7 @@ def run(library, job_id, job, priority="normal", name=None):
                 release(procs)
         # The bot shows the reason: the log's last words say more than the exit code
         words = "" if code == 0 else last_words(jobs.file(library, "running", job_id, ".log"))
-        reason = "" if code == 0 else ("%s (convert_eng.py exit code %d)" % (words, code) if words
-                                       else "convert_eng.py exit code %d" % code)
+        reason = "" if code == 0 else why_failed(code, words)
         job["seconds"] = round(time.time() - started)
     job.update(finished=jobs.now(), exit=code, reason=reason, result=summary(report))
     state = "done" if code == 0 else "failed"
