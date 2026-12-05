@@ -186,7 +186,9 @@ def parse_args(argv=None):
 
     parser.add_argument("-ns", "--name_suffix",
                         help="Added to the name of every result before .mp4, say .original: two versions of "
-                             "one episode in a player (Jellyfin lists them by file name) tell themselves apart.",
+                             "one episode in a player (Jellyfin lists them by file name) tell themselves apart. "
+                             "{bitrate} in it becomes 1600k for --size_target=1600, the source's rounded bitrate "
+                             "(10M) with --video_copy, crf16 otherwise.",
                         type=str, default="")
 
     parser.add_argument("-ts", "--timestamp",
@@ -511,6 +513,27 @@ def duration_of(video):
     except (ValueError, KeyError, TypeError):
         return None
 
+def bitrate_text(bits_per_second):
+    """1600000 -> 1600k, 9912921 -> 10M: what a player shows to tell two versions apart."""
+    if bits_per_second >= 1_000_000:
+        return "%dM" % max(1, round(bits_per_second / 1e6))
+    return "%dk" % max(1, round(bits_per_second / 1e3))
+
+def bitrate_label(cfg, video):
+    """For {bitrate} in --name_suffix, known before the conversion starts, so that "already there" can be told by
+    the name: the wanted bitrate when there is one (--size_target, 1600k); the bitrate of the source when the
+    picture is copied (--video_copy, the whole file's, which the copy comes close to); else the quality (crf16)."""
+    if cfg["video_copy"]:
+        res = subprocess.run(["ffprobe", "-v", "error", "-of", "json", "-show_entries", "format=bit_rate", "-i", video],
+                             capture_output=True, encoding="utf-8", errors="replace")
+        try:
+            return bitrate_text(float(json.loads(res.stdout)["format"]["bit_rate"]))
+        except (ValueError, KeyError, TypeError):
+            return "orig"
+    if cfg["size_target"]:
+        return "%dk" % cfg["size_target"]
+    return "crf%s" % cfg["quality"]
+
 def tag(stream, name):
     return (stream.get("tags") or {}).get(name, "")
 
@@ -801,7 +824,9 @@ def convert_one(cfg, e):
     exists (done before), skipped (no subtitles or audio) or failed."""
     video, ext_subs = e[2], e[3]
     stem, title = cfg.get("names", {}).get(video) or output_stem(cfg, video)
-    name = stem + cfg["name_suffix"] + ".mp4"
+    suffix = cfg["name_suffix"].replace("{bitrate}", bitrate_label(cfg, video)) if "{bitrate}" in cfg["name_suffix"] \
+        else cfg["name_suffix"]
+    name = stem + suffix + ".mp4"
     if cfg["fixup_names"]:
         name = clean_name(name)
     root = cfg["root_dir"] if isdir(cfg["root_dir"]) else dirname(cfg["root_dir"]) or "."

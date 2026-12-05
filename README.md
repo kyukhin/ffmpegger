@@ -153,8 +153,10 @@ and output folders are not walked. Titles are set in place with mutagen
   4:4:4) is skipped with that reason and wants a profile that re-encodes. Nothing that changes the picture goes
   with it: `--timestamp`, `--size_target`, `--max_height`, `--video_fit`, `--settings_video` are refused. The size
   is about that of the source (a season of a 1080p series is some 30 GB), so its results go to the RAID1.
-  The profile adds `--name_suffix=.original` (`-ns`, added to every result's name before `.mp4`): a player
-  such as Jellyfin lists the versions of one episode by file name, and without it both are called the same
+  The profile adds `--name_suffix=.original.{bitrate}` (`-ns`, added to every result's name before `.mp4`,
+  `{bitrate}` being the source's rounded bitrate, `.original.10M`; `web-raw` has `.{bitrate}`, `.1600k`): a
+  player such as Jellyfin lists the versions of one episode by file name, and without it both are called the
+  same. The bitrate is known before the conversion starts, so that "already there" is told by the name
 - **Audio**: the track tagged with the wanted language (`--audio_lang`,
   default `eng`). Untagged files (`.avi`): English is taken as the second
   track, other languages as the first; `--audio_enforce N` overrides. A file

@@ -505,6 +505,32 @@ def test_video_copy_skips_a_video_browsers_do_not_play(tmp_path):
     assert not os.path.exists(os.path.join(out, "m.mp4"))
 
 
+def test_bitrate_text():
+    assert ce.bitrate_text(1_600_000) == "2M" and ce.bitrate_text(9_912_921) == "10M"
+    assert ce.bitrate_text(1_000_000) == "1M" and ce.bitrate_text(800_000) == "800k" and ce.bitrate_text(10) == "1k"
+
+
+def test_bitrate_label_without_a_source(tmp_path):
+    assert ce.bitrate_label(cfg(size_target=1600), "x.mkv") == "1600k"
+    assert ce.bitrate_label(cfg(), "x.mkv") == "crf16"
+    assert ce.bitrate_label(cfg(video_copy=True), str(tmp_path / "missing.mkv")) == "orig"
+
+
+@needs_ffmpeg
+def test_name_suffix_with_the_bitrate(tmp_path):
+    movie = make_video(tmp_path / "m.mkv", audio=("eng",), subs=(), pix_fmt="yuv420p")
+    out = str(tmp_path / "0out")
+    assert ce.main(["-d", movie, "-o", out, "-s", "50", "--keep_tracks", "--name_suffix=.{bitrate}"]) == 0
+    assert os.listdir(out) == ["m.50k.mp4"]
+    out2 = str(tmp_path / "0out2")
+    assert ce.main(["-d", movie, "-o", out2, "--video_copy", "--name_suffix=.original.{bitrate}"]) == 0
+    name = os.listdir(out2)[0]
+    assert name.startswith("m.original.") and name.endswith(("k.mp4", "M.mp4"))  # the source's, not a made-up one
+    # Again: the name is the same, so it is "already there"
+    assert ce.main(["-d", movie, "-o", out2, "--video_copy", "--name_suffix=.original.{bitrate}"]) == 0
+    assert os.listdir(out2) == [name]
+
+
 @needs_ffmpeg
 def test_name_suffix_names_the_result(tmp_path):
     assert ce.parse_args([])["name_suffix"] == ""
