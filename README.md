@@ -60,8 +60,8 @@ deepest matching folder wins.
 | Profile | Folder | Result |
 |---|---|---|
 | web | `0unsort/0web` | English audio, English subtitles burnt in, 1600 kbit/s, at most 1080p |
-| web-raw | `0unsort/0web-raw` | as web, but every audio track and every text subtitle track stays a track of its own (`--keep_tracks`), nothing is burnt in |
-| web-orig | `0unsort/0web-orig` | the original picture, copied and not re-encoded (`--video_copy`, H.264 8-bit only), every audio track in AAC, every text subtitle track as its own track: the original quality next to web-raw's 1600 kbit/s |
+| web-raw | `0unsort/0web-raw` | as web, but every audio track and every text subtitle track stays a track of its own (`--keep_tracks`), nothing is burnt in; into web's folder, the files named `.1600k` |
+| web-orig | `0unsort/0web-orig` | the original picture, copied and not re-encoded (`--video_copy`, H.264 8-bit only), every audio track in AAC, every text subtitle track as its own track: the original quality next to web-raw's 1600 kbit/s; into web's folder, the files named `.original.10M` |
 | web-rus | `0unsort/0web-rus` | Russian audio, no subtitles, 1600 kbit/s, at most 1080p, into web's folder |
 | bmw | `0unsort/0bmw` | as web, cropped and scaled to the car's 1920x700 screen |
 | bmw-rus | `0unsort/0bmw-rus` | as bmw, Russian audio, no subtitles, into bmw's folder |
@@ -70,7 +70,10 @@ deepest matching folder wins.
 Results go to `0conv/<profile>/` plus the source's path, with its subfolders; a
 profile's `results` names another folder there (web-rus has `"results": "web"`,
 bmw-rus `"bmw"`: a device gets one folder whatever the language, and a video
-converted for one of the two is not converted again for the other):
+converted for one of the two is not converted again for the other; web-raw and web-orig
+write into web's folder too, their files told apart by the bitrate in the name, `.1600k` and
+`.original.10M`, so that the versions of an episode lie side by side in one folder of the show
+and a player makes one show of them):
 `series/Better.Call.Saul/s01` converts into `0conv/bmw/series/Better.Call.Saul/s01/`,
 a download into `0unsort/0web/Show.S01` into `0conv/web/Show.S01/` (the profile or
 downloads folder is dropped). With `-f` (all profiles) file names lose their
