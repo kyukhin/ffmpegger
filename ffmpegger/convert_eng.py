@@ -89,6 +89,7 @@ def parse_args(argv=None):
         "ignore_no_subtitles": False,
         "keep_tracks": False,
         "video_copy": False,
+        "name_suffix": "",
         "timestamp": False,
         "test_mode": False,
         "a_stream": None,
@@ -183,6 +184,11 @@ def parse_args(argv=None):
                              "--size_target, --max_height, --video_fit, --settings_video.",
                         action="store_true")
 
+    parser.add_argument("-ns", "--name_suffix",
+                        help="Added to the name of every result before .mp4, say .original: two versions of "
+                             "one episode in a player (Jellyfin lists them by file name) tell themselves apart.",
+                        type=str, default="")
+
     parser.add_argument("-ts", "--timestamp",
                         help="Burn in the time from the start, mm:ss (hh:mm:ss for an hour or longer), "
                              "in the top right corner, with a progress bar under it.",
@@ -222,6 +228,7 @@ def parse_args(argv=None):
     cfg["ignore_no_subtitles"] = args.ignore_no_subtitles
     cfg["keep_tracks"] = args.keep_tracks or args.video_copy
     cfg["video_copy"] = args.video_copy
+    cfg["name_suffix"] = args.name_suffix
     cfg["timestamp"] = args.timestamp
     if args.quality is not None: cfg["quality"] = args.quality
     if args.size_target is not None: cfg["size_target"] = args.size_target
@@ -794,7 +801,7 @@ def convert_one(cfg, e):
     exists (done before), skipped (no subtitles or audio) or failed."""
     video, ext_subs = e[2], e[3]
     stem, title = cfg.get("names", {}).get(video) or output_stem(cfg, video)
-    name = stem + ".mp4"
+    name = stem + cfg["name_suffix"] + ".mp4"
     if cfg["fixup_names"]:
         name = clean_name(name)
     root = cfg["root_dir"] if isdir(cfg["root_dir"]) else dirname(cfg["root_dir"]) or "."

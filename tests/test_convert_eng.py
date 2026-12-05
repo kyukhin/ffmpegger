@@ -505,6 +505,20 @@ def test_video_copy_skips_a_video_browsers_do_not_play(tmp_path):
     assert not os.path.exists(os.path.join(out, "m.mp4"))
 
 
+@needs_ffmpeg
+def test_name_suffix_names_the_result(tmp_path):
+    assert ce.parse_args([])["name_suffix"] == ""
+    movie = make_video(tmp_path / "m.mkv", audio=("eng",), subs=(), pix_fmt="yuv420p")
+    out = str(tmp_path / "0out")
+    args = ["-d", movie, "-o", out, "--video_copy", "--name_suffix=.original"]
+    assert ce.main(args) == 0
+    assert os.listdir(out) == ["m.original.mp4"]
+    # Again: it is there under that name, nothing is made twice
+    assert ce.main(args + ["-r", str(tmp_path / "report.json")]) == 0
+    assert os.listdir(out) == ["m.original.mp4"]
+    assert json.load(open(str(tmp_path / "report.json")))["videos"][0]["status"] == "exists"
+
+
 def test_max_height():
     assert ce.video_filters(cfg(max_height=1080), 3840, 2160) == ["scale=w=-2:h=1080"]
     assert ce.video_filters(cfg(max_height=1080), 1920, 800) == []
