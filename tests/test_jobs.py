@@ -170,6 +170,42 @@ def put(lib, job_id, state="queue", **job):
     jobs.write(jobs.file(str(lib), state, job_id), dict({"id": job_id, "args": []}, **job))
 
 
+def test_bump_puts_jobs_at_the_front(tmp_path):
+    import bump
+    lib = str(tmp_path / "lib")
+    put(lib, "20261203-100000-aaaaaa", path="films/0series/Futurama/s01")
+    put(lib, "20261204-100000-bbbbbb", path="films/0series/SpongeBob.SquarePants/s02")
+    put(lib, "20261204-110000-cccccc", path="films/0series/SpongeBob.SquarePants/s02")
+    put(lib, "20261205-100000-dddddd", path="films/0series/SpongeBob.SquarePants/s03")
+    put(lib, "20261205-110000-eeeeee", path="films/Cars.1.2006.mkv")
+    put(lib, "20261205-120000-ffffff", state="running", path="films/0series/SpongeBob.SquarePants/s02")  # taken: not touched
+
+    raised, already = bump.bump(lib, "spongebob.squarepants/s02")  # any case, only that season
+    assert raised == ["020261204-100000-bbbbbb", "020261204-110000-cccccc"] and already == []
+    assert [i for i, _ in jobs.listing(lib, "queue")] == [
+        "020261204-100000-bbbbbb", "020261204-110000-cccccc",
+        "20261203-100000-aaaaaa", "20261205-100000-dddddd", "20261205-110000-eeeeee"]
+    assert [j["id"] for _, j in jobs.listing(lib, "queue")][:2] == ["020261204-100000-bbbbbb", "020261204-110000-cccccc"]
+    assert [i for i, _ in jobs.listing(lib, "running")] == ["20261205-120000-ffffff"]
+    # The worker takes them first, in their order
+    assert worker.claim(lib, "pc")[0] == "020261204-100000-bbbbbb"
+
+    # Again: nothing is raised twice, and a raised one is told so
+    raised, already = bump.bump(lib, "SpongeBob.SquarePants/s02")
+    assert raised == [] and already == ["020261204-110000-cccccc"]
+
+
+def test_bump_command(tmp_path, capsys):
+    import bump
+    lib = str(tmp_path / "lib")
+    put(lib, "20261204-100000-bbbbbb", path="films/0series/Show/s01")
+    assert bump.main(["--library", lib, "Show"]) == 0
+    assert "raised 020261204-100000-bbbbbb" in capsys.readouterr().out
+    assert bump.main(["--library", lib, "Show"]) == 0  # raised already: still fine
+    assert bump.main(["--library", lib, "Nothing"]) == 1
+    assert "nothing waiting matches" in capsys.readouterr().err
+
+
 def test_worker_refuses(tmp_path):
     lib = tmp_path / "lib"
     touch(lib / "0unsort" / "0web" / "x.mkv")
