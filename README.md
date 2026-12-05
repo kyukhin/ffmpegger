@@ -136,7 +136,9 @@ and output folders are not walked. Titles are set in place with mutagen
   in: such an episode is skipped with that reason
 - **`--keep_tracks`** (`-kt`, the `web-raw` profile) changes both of the above: nothing is burnt in and nothing
   is picked. Every audio track goes to AAC stereo with its language and title, the wanted language's one
-  (`--audio_lang`, `--astream`, `--audio_enforce` as usual) marked as the default. Every text subtitle track inside
+  (`--audio_lang`, `--astream`, `--audio_enforce` as usual) put first and marked as the default, the others after
+  it in their order: a browser plays the default track, Jellyfin takes the first for the one it plays and remuxes
+  only for another, so the two must be the same track (else choosing the first played the default). Every text subtitle track inside
   the video (and an English `.srt` next to it) becomes a `mov_text` track of its own with its language, so a
   player such as Jellyfin lets you switch them. Picture subtitles (PGS, VobSub) cannot go into an mp4 and are
   left out with a warning; a video without subtitles is converted, not skipped. The mp4 muxer flags the first

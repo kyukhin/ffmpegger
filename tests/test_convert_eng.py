@@ -411,8 +411,9 @@ def test_keep_subtitles_leaves_pictures_out():
 
 def test_keep_options():
     audio, subs = ce.keep_options([1, 2], 1, [4, 5], None)
-    assert audio == ["-map", "0:1", "-map", "0:2", "-c:a", "aac", "-ac", "2",
-                     "-disposition:a:0", "0", "-disposition:a:1", "default"]
+    # The default track (the second) goes first and is the only one marked, the other follows
+    assert audio == ["-map", "0:2", "-map", "0:1", "-c:a", "aac", "-ac", "2",
+                     "-disposition:a:0", "default", "-disposition:a:1", "0"]
     assert subs == ["-map", "0:4", "-map", "0:5", "-c:s", "mov_text", "-disposition:s", "0"]
     # An external .srt is the second input, after the text tracks inside
     assert "language=eng" in ce.keep_options([1], 0, [4], "/x/y.en.srt")[1]
@@ -427,8 +428,9 @@ def test_keep_tracks_keeps_every_track(tmp_path):
     # The wanted language is the default audio; the default flag of a subtitle is the muxer's business (it flags
     # the first one whatever is asked), so only its codec and language count
     got = [t if t[0] != "subtitle" else t[:3] for t in tracks(os.path.join(out, "m.mp4"))]
+    # The default one first, the others in their order: a browser plays the default track, Jellyfin takes the first
     assert got == [("video", "h264", "und", 1),
-                   ("audio", "aac", "rus", 0), ("audio", "aac", "eng", 1), ("audio", "aac", "fra", 0),
+                   ("audio", "aac", "eng", 1), ("audio", "aac", "rus", 0), ("audio", "aac", "fra", 0),
                    ("subtitle", "mov_text", "eng"), ("subtitle", "mov_text", "rus")]
     e = json.load(open(report))["videos"][0]
     assert e["status"] == "converted" and e["audio"] == "all 3, track 2 is the default"

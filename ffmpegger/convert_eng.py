@@ -574,16 +574,20 @@ def keep_subtitles(streams):
 
 def keep_options(audio, default, subs, external_subs):
     """The ffmpeg options of --keep_tracks: (audio, subtitles). Every audio stream goes to AAC stereo with
-    its language and title, only the default one marked; the subtitle streams (and an external .srt, taken as
-    English, which is how best_subtitles picks it) to mov_text. No subtitle is asked to be the default, but the
-    mp4 muxer marks the first track of every kind as default whatever is asked (checked with ffmpeg 9.1), so
-    the first subtitle track carries the flag; a player decides whether that shows it."""
+    its language and title; the default one is put first and is the only one marked, the others follow in
+    their order. First and default have to be the same track: a browser plays the track marked default, while
+    Jellyfin takes the first track for the one the browser plays and remuxes only for another, so with a
+    default that is not first, choosing the first track played the default one instead. The subtitle streams
+    (and an external .srt, taken as English, which is how best_subtitles picks it) go to mov_text. No subtitle
+    is asked to be the default, but the mp4 muxer marks the first track of every kind as default whatever is
+    asked (checked with ffmpeg 9.1), so the first subtitle track carries the flag; a player decides whether
+    that shows it."""
     opts_a = []
-    for n, index in enumerate(audio):
+    for index in [audio[default]] + [a for n, a in enumerate(audio) if n != default]:
         opts_a += ["-map", "0:%d" % index]
     opts_a += ["-c:a", "aac", "-ac", "2"]
     for n in range(len(audio)):
-        opts_a += ["-disposition:a:%d" % n, "default" if n == default else "0"]
+        opts_a += ["-disposition:a:%d" % n, "default" if n == 0 else "0"]
     opts_s = []
     for index in subs:
         opts_s += ["-map", "0:%d" % index]
