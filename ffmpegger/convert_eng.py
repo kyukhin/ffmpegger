@@ -88,6 +88,7 @@ def parse_args(argv=None):
         "subtitles_disabled": None,
         "ignore_no_subtitles": False,
         "keep_tracks": False,
+        "video_copy": False,
         "timestamp": False,
         "test_mode": False,
         "a_stream": None,
@@ -174,6 +175,14 @@ def parse_args(argv=None):
                              "default whatever is asked.",
                         action="store_true")
 
+    parser.add_argument("-vc", "--video_copy",
+                        help="Copy the video as it is, no re-encoding: the original picture in an mp4 with every "
+                             "audio track in AAC and every text subtitle track, as --keep_tracks (which it implies). "
+                             "Only for H.264 8-bit (yuv420p), what browsers play; another video is skipped with "
+                             "that reason. Nothing that changes the picture goes with it: --timestamp, "
+                             "--size_target, --max_height, --video_fit, --settings_video.",
+                        action="store_true")
+
     parser.add_argument("-ts", "--timestamp",
                         help="Burn in the time from the start, mm:ss (hh:mm:ss for an hour or longer), "
                              "in the top right corner, with a progress bar under it.",
@@ -211,7 +220,8 @@ def parse_args(argv=None):
     cfg["overwrite"] = args.yes
     cfg["subtitles_disabled"] = args.subtitles_disabled
     cfg["ignore_no_subtitles"] = args.ignore_no_subtitles
-    cfg["keep_tracks"] = args.keep_tracks
+    cfg["keep_tracks"] = args.keep_tracks or args.video_copy
+    cfg["video_copy"] = args.video_copy
     cfg["timestamp"] = args.timestamp
     if args.quality is not None: cfg["quality"] = args.quality
     if args.size_target is not None: cfg["size_target"] = args.size_target
@@ -222,6 +232,15 @@ def parse_args(argv=None):
             print("WRN: --settings_video switch should not contain crop or " \
                   "scale filters. This is for subtitles mostly until it is " \
                   "extracted into separate option.")
+
+    if args.video_copy:
+        clash = [name for name, on in (("--timestamp", args.timestamp),
+                                       ("--size_target", args.size_target is not None),
+                                       ("--max_height", args.max_height),
+                                       ("--video_fit", args.video_fit is not None),
+                                       ("--settings_video", args.settings_video)) if on]
+        if clash:
+            parser.error("--video_copy copies the picture as it is, it cannot go with " + ", ".join(clash))
 
     return cfg
 
@@ -466,7 +485,7 @@ def analyze_episodes(cfg, v_list, s_list):
 def probe(cfg, video):
     """The video's streams as ffprobe sees them, or None."""
     cmd = ["ffprobe", "-v", "error", "-of", "json", "-show_entries",
-           "stream=index,codec_type,codec_name,width,height:stream_tags=language,title:"
+           "stream=index,codec_type,codec_name,profile,pix_fmt,width,height:stream_tags=language,title:"
            "stream_disposition=attached_pic,forced,hearing_impaired",
            "-i", video]
     if cfg["verbose"]: print("DBG:", cmd)
@@ -553,6 +572,17 @@ def pick_subtitles(streams):
 
     i, s = min(text, key=rank)
     return i, "inside, subtitle track %d %s" % (i + 1, tag(s, "title") or tag(s, "language"))
+
+def video_copyable(v):
+    """For --video_copy: (True, "") when the video stream can go into the mp4 as it is and plays in a browser:
+    H.264, 8 bits, 4:2:0 (High 10, 4:4:4 and the like are not played by phones and browsers). Else (False, why)."""
+    codec, pix_fmt, profile = v.get("codec_name"), v.get("pix_fmt") or "", v.get("profile") or ""
+    if codec != "h264":
+        return False, "the video is %s, not H.264: it cannot be copied for browsers, use a profile that re-encodes" % codec
+    if pix_fmt != "yuv420p" or "10" in profile or "4:" in profile:
+        return False, "the video is H.264 %s %s, not 8-bit 4:2:0: browsers do not play it, use a profile that re-encodes" % (
+            profile or "?", pix_fmt or "?")
+    return True, ""
 
 def keep_audio(cfg, streams):
     """For --keep_tracks: (the indexes of every audio stream, the position of the default one among them, why).
@@ -789,6 +819,14 @@ def convert_one(cfg, e):
         return dict(item, status="failed", reason="no video stream")
     print("INFO: OK: found video track 0:%d Resolution %sx%s" % (v["index"], v.get("width"), v.get("height")))
 
+    copy = cfg["video_copy"]  # the picture is not touched: the original quality
+    if copy:
+        ok, why = video_copyable(v)
+        if not ok:
+            print("ERR:", why)
+            return dict(item, status="skipped", reason=why)
+        print("INFO: OK: the video is copied as it is")
+
     burn, si = False, None
     keep = cfg["keep_tracks"]  # every track stays a track of its own, nothing is burnt in
     if not cfg["subtitles_disabled"] and not keep:
@@ -835,7 +873,7 @@ def convert_one(cfg, e):
         print("INFO: OK: subtitles kept as tracks:", item["subtitles"])
 
     try:
-        vf = video_filters(cfg, v.get("width") or 0, v.get("height") or 0)
+        vf = [] if copy else video_filters(cfg, v.get("width") or 0, v.get("height") or 0)
     except ValueError as err:
         print("ERR:", err)
         return dict(item, status="failed", reason=str(err))
@@ -868,10 +906,12 @@ def convert_one(cfg, e):
                   "-i", src, *(["-i", audio_src] if ext_audio else []),
                   *(["-i", subs_src] if keep and ext_subs else []),
                   # Video setting
-                  "-map", "0:%d" % v["index"], "-c:v", "libx264",
-                  # 8 bits: from a 10-bit source x264 makes High 10, which phones,
-                  # browsers and cars do not play
-                  "-pix_fmt", "yuv420p",
+                  "-map", "0:%d" % v["index"],
+                  *(["-c:v", "copy"] if copy else [
+                      "-c:v", "libx264",
+                      # 8 bits: from a 10-bit source x264 makes High 10, which phones,
+                      # browsers and cars do not play
+                      "-pix_fmt", "yuv420p"]),
                   # Audio setting
                   # TODO: extract into param. These key turns sound into stereo
                   # from, say 5.1. Nothing but mono/stereo can be played on iPhone
@@ -881,7 +921,10 @@ def convert_one(cfg, e):
         if vf:
             common += ["-vf", ",".join(vf)]
 
-        if cfg["size_target"]:
+        if copy:
+            # One quick pass, no bitrate: only the audio is encoded; the index at the start for seeking
+            steps = [("", common + (keep_s or []) + ["-movflags", "+faststart", "-f", "mp4", part])]
+        elif cfg["size_target"]:
             print("Will do two pass converion as bitrate was specified")
             rate = ["-b:v", str(cfg["size_target"]) + "k"]
             passlog = join(tmp, "pass")

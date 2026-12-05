@@ -31,7 +31,7 @@ def touch(path, size=10):
     return str(path)
 
 
-def make_video(path, audio=("rus", "eng"), subs=("eng",)):
+def make_video(path, audio=("rus", "eng"), subs=("eng",), pix_fmt=None):
     """A one-second mkv: test picture, one sine track per audio language, one
     text subtitle track per subtitle language."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -49,7 +49,8 @@ def make_video(path, audio=("rus", "eng"), subs=("eng",)):
         cmd += ["-metadata:s:a:%d" % i, "language=" + lang]
     for i, lang in enumerate(subs):
         cmd += ["-metadata:s:s:%d" % i, "language=" + lang]
-    cmd += ["-t", "1", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-c:s", "srt", str(path)]
+    cmd += ["-t", "1", "-c:v", "libx264", "-preset", "ultrafast"] + (["-pix_fmt", pix_fmt] if pix_fmt else [])
+    cmd += ["-c:a", "aac", "-c:s", "srt", str(path)]
     subprocess.run(cmd, check=True)
     os.remove(srt)
     return str(path)
@@ -453,6 +454,55 @@ def test_keep_tracks_takes_an_external_srt_and_asks_for_no_subtitles(tmp_path):
     # No subtitles at all is no reason to skip, unlike the burning profiles
     bare = make_video(tmp_path / "bare" / "Bare.mkv", audio=("eng",), subs=())
     assert ce.main(["-d", bare, "-o", str(tmp_path / "0bare"), "-s", "50", "-kt"]) == 0
+
+
+def test_video_copyable():
+    assert ce.video_copyable({"codec_name": "h264", "pix_fmt": "yuv420p", "profile": "High"}) == (True, "")
+    for v in ({"codec_name": "hevc", "pix_fmt": "yuv420p", "profile": "Main"},
+              {"codec_name": "h264", "pix_fmt": "yuv420p10le", "profile": "High 10"},
+              {"codec_name": "h264", "pix_fmt": "yuv444p", "profile": "High 4:4:4 Predictive"},
+              {"codec_name": "h264"}):
+        ok, why = ce.video_copyable(v)
+        assert not ok and "re-encodes" in why
+
+
+def test_video_copy_implies_keep_tracks_and_refuses_what_changes_the_picture():
+    c = ce.parse_args(["--video_copy"])
+    assert c["video_copy"] and c["keep_tracks"]
+    assert not ce.parse_args(["--keep_tracks"])["video_copy"]
+    for flag in ("--timestamp", "--size_target=1600", "--max_height=1080", "--video_fit=1920x700"):
+        with pytest.raises(SystemExit):
+            ce.parse_args(["--video_copy", flag])
+
+
+def frames(path):
+    """The md5 of every decoded frame of the first video stream: equal for an untouched picture."""
+    return subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-map", "0:v:0", "-f", "framemd5", "-"],
+                          capture_output=True, text=True, check=True).stdout.split("\n#", 1)[-1]
+
+
+@needs_ffmpeg
+def test_video_copy_leaves_the_picture_alone(tmp_path):
+    movie = make_video(tmp_path / "m.mkv", audio=("rus", "eng", "fra"), subs=("eng", "rus"), pix_fmt="yuv420p")
+    out, report = str(tmp_path / "0out"), str(tmp_path / "report.json")
+    assert ce.main(["-d", movie, "-o", out, "--video_copy", "-r", report]) == 0
+    result = os.path.join(out, "m.mp4")
+    assert frames(result) == frames(movie)  # the same picture, frame for frame: nothing re-encoded
+    got = [t if t[0] != "subtitle" else t[:3] for t in tracks(result)]
+    assert got == [("video", "h264", "und", 1),
+                   ("audio", "aac", "eng", 1), ("audio", "aac", "rus", 0), ("audio", "aac", "fra", 0),
+                   ("subtitle", "mov_text", "eng"), ("subtitle", "mov_text", "rus")]
+    assert json.load(open(report))["videos"][0]["status"] == "converted"
+
+
+@needs_ffmpeg
+def test_video_copy_skips_a_video_browsers_do_not_play(tmp_path):
+    movie = make_video(tmp_path / "m.mkv", audio=("eng",), subs=(), pix_fmt="yuv444p")
+    out, report = str(tmp_path / "0out"), str(tmp_path / "report.json")
+    assert ce.main(["-d", movie, "-o", out, "--video_copy", "-r", report]) == 1
+    v = json.load(open(report))["videos"][0]
+    assert v["status"] == "skipped" and "not 8-bit 4:2:0" in v["reason"]
+    assert not os.path.exists(os.path.join(out, "m.mp4"))
 
 
 def test_max_height():

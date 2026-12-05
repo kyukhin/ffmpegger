@@ -14,6 +14,11 @@
    "about": "as web, but every audio track and every text subtitle track stays a track of its own, nothing is burnt in",
    "args": ["--size_target=1600", "--max_height=1080", "--keep_tracks"]
   },
+  "web-orig": {
+   "folder": "0unsort/0web-orig",
+   "about": "the original picture (H.264 8-bit only, copied, not re-encoded) with every audio track in AAC and every text subtitle track as its own track: the original quality next to web-raw's 1600 kbit/s",
+   "args": ["--video_copy"]
+  },
   "web-rus": {
    "folder": "0unsort/0web-rus",
    "results": "web",

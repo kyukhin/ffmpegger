@@ -61,6 +61,7 @@ deepest matching folder wins.
 |---|---|---|
 | web | `0unsort/0web` | English audio, English subtitles burnt in, 1600 kbit/s, at most 1080p |
 | web-raw | `0unsort/0web-raw` | as web, but every audio track and every text subtitle track stays a track of its own (`--keep_tracks`), nothing is burnt in |
+| web-orig | `0unsort/0web-orig` | the original picture, copied and not re-encoded (`--video_copy`, H.264 8-bit only), every audio track in AAC, every text subtitle track as its own track: the original quality next to web-raw's 1600 kbit/s |
 | web-rus | `0unsort/0web-rus` | Russian audio, no subtitles, 1600 kbit/s, at most 1080p, into web's folder |
 | bmw | `0unsort/0bmw` | as web, cropped and scaled to the car's 1920x700 screen |
 | bmw-rus | `0unsort/0bmw-rus` | as bmw, Russian audio, no subtitles, into bmw's folder |
@@ -144,6 +145,14 @@ and output folders are not walked. Titles are set in place with mutagen
   left out with a warning; a video without subtitles is converted, not skipped. The mp4 muxer flags the first
   subtitle track as default whatever is asked, so a player may show it unless told otherwise. The clock (`ts`)
   is still burnt in when asked
+- **`--video_copy`** (`-vc`, the `web-orig` profile) is `--keep_tracks` with the picture copied as it is: the
+  original quality in an mp4 that plays everywhere, in a couple of minutes an episode instead of hours (2.5 min
+  for a 23-minute episode on a busy Pi 5), since only the audio is encoded (AAC stereo, as always) and the
+  file is written in one pass with the index at the start. It takes only
+  a video that browsers play, H.264 8-bit 4:2:0 (what most series and cartoons are); another (HEVC, 10-bit,
+  4:4:4) is skipped with that reason and wants a profile that re-encodes. Nothing that changes the picture goes
+  with it: `--timestamp`, `--size_target`, `--max_height`, `--video_fit`, `--settings_video` are refused. The size
+  is about that of the source (a season of a 1080p series is some 30 GB), so its results go to the RAID1
 - **Audio**: the track tagged with the wanted language (`--audio_lang`,
   default `eng`). Untagged files (`.avi`): English is taken as the second
   track, other languages as the first; `--audio_enforce N` overrides. A file
