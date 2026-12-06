@@ -186,6 +186,26 @@ def test_enqueue_arg_adds_flags_to_one_job(tmp_path):
         "-f", "-s", "50", "--timestamp"]
 
 
+def test_enqueue_output_puts_a_film_flat(tmp_path, capsys):
+    lib = tmp_path / "lib"
+    film = str(touch(lib / "0unsort" / "0web-film" / "Shrek.2.2004.mkv"))
+    args = ["--library", str(lib), "--profiles", profiles_file(tmp_path), "--profile", "web"]
+    # Without --output the folder of the source decides
+    assert enqueue.main(args + [film]) == 0
+    [(_, job)] = jobs.listing(str(lib), "queue")
+    assert job["output"] == "0conv/web/0web-film"
+    for _, j in jobs.listing(str(lib), "queue"):
+        os.remove(jobs.file(str(lib), "queue", j["id"]))
+    assert enqueue.main(args + ["--output", "/0conv/web/films/", film]) == 0
+    [(_, job)] = jobs.listing(str(lib), "queue")
+    assert job["output"] == "0conv/web/films" and job["path"] == "0unsort/0web-film/Shrek.2.2004.mkv"
+    # Only a folder inside the library
+    with pytest.raises(SystemExit):
+        enqueue.main(args + ["--output", "../outside", film])
+    with pytest.raises(SystemExit):
+        enqueue.main(args + ["--output", "/", film])
+
+
 def test_bump_puts_jobs_at_the_front(tmp_path):
     import bump
     lib = str(tmp_path / "lib")

@@ -15,6 +15,12 @@
    "about": "as web, but every audio track and every text subtitle track stays a track of its own, nothing is burnt in; into web's folder, named .1600k",
    "args": ["--size_target=1600", "--max_height=1080", "--keep_tracks", "--name_suffix=.{bitrate}"]
   },
+  "web-film": {
+   "folder": "0unsort/0web-film",
+   "results": "web",
+   "about": "web-raw for a film: the light version, every audio track and text subtitle track, nothing burnt in, named like its source with no bitrate suffix (one version only, so no grouping); queue it with --output 0conv/web/films so that it lands flat",
+   "args": ["--size_target=1600", "--max_height=1080", "--keep_tracks"]
+  },
   "web-orig": {
    "folder": "0unsort/0web-orig",
    "results": "web",
