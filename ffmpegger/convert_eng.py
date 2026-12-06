@@ -495,7 +495,8 @@ def analyze_episodes(cfg, v_list, s_list):
 def probe(cfg, video):
     """The video's streams as ffprobe sees them, or None."""
     cmd = ["ffprobe", "-v", "error", "-of", "json", "-show_entries",
-           "stream=index,codec_type,codec_name,profile,pix_fmt,width,height,sample_aspect_ratio:stream_tags=language,title:"
+           "stream=index,codec_type,codec_name,profile,pix_fmt,color_transfer,width,height,sample_aspect_ratio:"
+           "stream_tags=language,title:"
            "stream_disposition=attached_pic,forced,hearing_impaired",
            "-i", video]
     if cfg["verbose"]: print("DBG:", cmd)
@@ -603,6 +604,28 @@ def pick_subtitles(streams):
 
     i, s = min(text, key=rank)
     return i, "inside, subtitle track %d %s" % (i + 1, tag(s, "title") or tag(s, "language"))
+
+HDR_TRANSFERS = ("smpte2084", "arib-std-b67")  # PQ (HDR10, Dolby Vision's base layer) and HLG
+
+def is_hdr(v):
+    """The video stream is HDR: its picture is written for a brighter and wider range than a screen of the web or a car
+    shows, and without a conversion it comes out pale and grey."""
+    return (v.get("color_transfer") or "") in HDR_TRANSFERS
+
+# HDR to SDR as ffmpeg's documentation does it: to linear light, to the primaries of bt709, Hable's curve (it keeps the
+# highlights and does not clip them), back to the gamma of bt709 in 8-bit 4:2:0 limited range
+TONEMAP = ["zscale=t=linear:npl=100", "format=gbrpf32le", "zscale=p=bt709", "tonemap=tonemap=hable:desat=0",
+           "zscale=t=bt709:m=bt709:r=tv", "format=yuv420p"]
+SDR_TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+_filters = None
+
+def has_filters(*names):
+    """This ffmpeg has all these filters (zscale needs libzimg, which not every build has)."""
+    global _filters
+    if _filters is None:
+        res = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, encoding="utf-8", errors="replace")
+        _filters = {line.split()[1] for line in res.stdout.splitlines() if len(line.split()) > 2 and line.startswith(" ")}
+    return all(n in _filters for n in names)
 
 def video_copyable(v):
     """For --video_copy: (True, "") when the video stream can go into the mp4 as it is and plays in a browser:
@@ -927,6 +950,16 @@ def convert_one(cfg, e):
     except ValueError as err:
         print("ERR:", err)
         return dict(item, status="failed", reason=str(err))
+    hdr = not copy and is_hdr(v)
+    if hdr:
+        if not has_filters("zscale", "tonemap"):
+            why = "the video is HDR (%s) and this ffmpeg has no zscale/tonemap filters (libzimg) to turn it into SDR" % v.get("color_transfer")
+            print("ERR:", why)
+            return dict(item, status="skipped", reason=why)
+        # After the scale: the conversion runs on the picture that is kept, not on a 4K one
+        vf += TONEMAP
+        item["hdr"] = "tone-mapped to SDR"
+        print("INFO: OK: HDR source (%s), tone-mapped to SDR" % v.get("color_transfer"))
 
     # Written under another name and renamed when complete: an interrupted run
     # leaves no half file that a later run would take for done
@@ -969,6 +1002,8 @@ def convert_one(cfg, e):
                   *(keep_a if keep else ["-map", astream, "-c:a", "aac", "-ac", "2"]),
                   # What the car and players show instead of the release's "1x10 - Release by ..."
                   "-metadata", "title=" + title]
+        if hdr:
+            common += SDR_TAGS  # what the picture is now: a player must not read the HDR tags that are no longer true
         if vf:
             common += ["-vf", ",".join(vf)]
 
