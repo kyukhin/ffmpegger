@@ -26,6 +26,7 @@ from ffmpegger import jobs
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 EXTS = (".avi", ".m4v", ".mkv", ".mp4")
+SERIES = ("0series", "0multseries", "0edu")  # the folders of films/ that hold shows, not films
 STAGE = "0unsort/0web-film"
 OUTPUT = "0conv/web/films"
 HDR = ("smpte2084", "arib-std-b67")
@@ -45,7 +46,7 @@ def videos(library):
     found = []
     for folder, dirs, files in os.walk(root):
         if os.path.relpath(folder, root) == ".":
-            dirs[:] = [d for d in dirs if d != "0series"]
+            dirs[:] = [d for d in dirs if d not in SERIES]
         for f in files:
             if f.lower().endswith(EXTS):
                 found.append(os.path.relpath(os.path.join(folder, f), library).replace(os.sep, "/"))
