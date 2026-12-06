@@ -62,6 +62,7 @@ deepest matching folder wins.
 |---|---|---|
 | web | `0unsort/0web` | English audio, English subtitles burnt in, 1600 kbit/s, at most 1080p |
 | web-raw | `0unsort/0web-raw` | as web, but every audio track and every text subtitle track stays a track of its own (`--keep_tracks`), nothing is burnt in; into web's folder, the files named `.1600k` |
+| web-film | `0unsort/0web-film` | web-raw for a film: one light version, no `.1600k` in the name (nothing to group); queue it with `enqueue.py --output 0conv/web/films` and the source named as the film should be (a hard link `Shrek.2.2004.mkv`), and the result lands flat as `0conv/web/films/Shrek.2.2004.mp4`, `film_web.py` does this for the whole film library |
 | web-orig | `0unsort/0web-orig` | the original picture, copied and not re-encoded (`--video_copy`, H.264 8-bit only), every audio track in AAC, every text subtitle track as its own track: the original quality next to web-raw's 1600 kbit/s; into web's folder, the files named `.original.10M` |
 | web-rus | `0unsort/0web-rus` | Russian audio, no subtitles, 1600 kbit/s, at most 1080p, into web's folder |
 | bmw | `0unsort/0bmw` | as web, cropped and scaled to the car's 1920x700 screen |
@@ -81,6 +82,21 @@ downloads folder is dropped). With `-f` (all profiles) file names lose their
 release junk and special characters become dots; the MP4 title is the clean
 name always. The sources are never changed, so Transmission keeps seeding them,
 and converting a folder again only does what is not there yet.
+
+### Films for the web player: `film_web.py`
+
+A film is one flat file, `0conv/web/films/Shrek.2.2004.mp4`, light (profile `web-film`, no `.1600k` in the name: with
+one version a player has nothing to group; shows keep their `.1600k` and `.original.*` pair in one folder).
+`film_web.py --library /mnt/lib` prints the plan for every video in `films/` (not `0series`), `--apply` queues it:
+
+- the name is the film's folder (`Shrek.2.2004/Shrek.2.mkv` gives `Shrek.2.2004`); a file straight in `films/` or in
+  `films/0mult/` keeps its own name; `film_web_names.json` names the rest (several films in one folder, a name with no year)
+  or gives `null` for a file to leave alone (a second copy of a film);
+- the converter names a result after its source, so each film gets a hard link of its name in `0unsort/0web-film/` (no space)
+  and the job is queued for the link with `enqueue.py --output 0conv/web/films`;
+- a film that is there already, flat or in a folder, is not queued again; an HDR film (PQ/HLG) is listed as `HDR` and left out
+  until the converter can tone-map it (`--hdr` queues it anyway: the colours come out grey);
+- `--only TEXT` and `--limit N` queue a few first.
 
 ## Names
 
