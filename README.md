@@ -90,8 +90,10 @@ one version a player has nothing to group; shows keep their `.1600k` and `.origi
 `film_web.py --library /mnt/lib` prints the plan for every video in `films/` (not `0series`), `--apply` queues it:
 
 - the name is the film's folder (`Shrek.2.2004/Shrek.2.mkv` gives `Shrek.2.2004`); a file straight in `films/` or in
-  `films/0mult/` keeps its own name; `film_web_names.json` names the rest (several films in one folder, a name with no year)
-  or gives `null` for a file to leave alone (a second copy of a film);
+  `films/0mult/` keeps its own name; `<library>/.convert/film_web_names.json` names the rest (several films in one folder, a
+  name with no year) or gives `null` for a file to leave alone (a second copy of a film). It is a plain JSON object,
+  `{"films/Some.Folder/the file name.mkv": "Film.Name.2001", "films/Copy/another.mkv": null}`, and lives on the share next to
+  the queue, not in this repository: it holds the names of the library's files;
 - the converter names a result after its source, so each film gets a hard link of its name in `0unsort/0web-film/` (no space)
   and the job is queued for the link with `enqueue.py --output 0conv/web/films`;
 - a film that is there already, flat or in a folder, is not queued again; an HDR film (PQ/HLG) is queued like the rest and

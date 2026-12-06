@@ -23,3 +23,6 @@ env/
 # OS
 .DS_Store
 Thumbs.db
+
+# The names of the library files: on the share (<library>/.convert/film_web_names.json), never in the repository
+film_web_names.json

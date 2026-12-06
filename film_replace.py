@@ -126,13 +126,13 @@ def once(library, names, delete, only=None):
 def main(argv=None):
     p = argparse.ArgumentParser(description="Replace the mkv of a film by its checked mp4, one film at a time.")
     p.add_argument("--library", required=True)
-    p.add_argument("--names", default=os.path.join(film_web.HERE, "film_web_names.json"))
+    p.add_argument("--names", help="as for film_web.py: default <library>/.convert/film_web_names.json")
     p.add_argument("--delete", action="store_true", help="remove the mkv (and its other links) of every film that passes")
     p.add_argument("--only", help="only the films whose name has this text")
     p.add_argument("--loop", type=int, metavar="SECONDS", help="with --delete: look again every so often, for ever")
     a = p.parse_args(argv)
     library = os.path.realpath(a.library)
-    names = json.load(open(a.names)) if os.path.exists(a.names) else {}
+    names = film_web.load_names(library, a.names)
     if a.loop and not a.delete:
         p.error("--loop removes things: with --delete only")
     while True:

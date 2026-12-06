@@ -4,8 +4,8 @@
 nothing burnt in; one version, so a player has nothing to group).
 
 A film's name is what its folder is called (Shrek.2.2004/Shrek.2.mkv -> Shrek.2.2004), a file straight in films/ or in
-films/0mult/ keeps its own name; film_web_names.json gives the name of the rest (several films in a folder, a name without a
-year) or null for a file to leave alone. Each source gets a hard link of that name in 0unsort/0web-film/ (the converter names
+films/0mult/ keeps its own name; <library>/.convert/film_web_names.json (not in the repository: it holds the names of the
+library's files) gives the name of the rest (several films in a folder, a name without a year) or null for a file to leave alone. Each source gets a hard link of that name in 0unsort/0web-film/ (the converter names
 a result after its source; a hard link costs no space), and a job for the link is queued with --output 0conv/web/films.
 A film that is already there, flat or in a folder, is left alone. A film in HDR (a PQ or HLG picture) is queued like any other:
 the converter tone-maps it to SDR (--no-hdr leaves such films out of the plan, listed as HDR).
@@ -29,6 +29,13 @@ EXTS = (".avi", ".m4v", ".mkv", ".mp4")
 STAGE = "0unsort/0web-film"
 OUTPUT = "0conv/web/films"
 HDR = ("smpte2084", "arib-std-b67")
+
+
+def load_names(library, path=None):
+    """The table of names: {source path in the library: film name, or null for a file to leave alone}. It lives next to the
+    queue, <library>/.convert/film_web_names.json, and not in the repository: it holds the names of the library's files."""
+    path = path or os.path.join(library, jobs.QUEUE, "film_web_names.json")
+    return jobs.read(path) if os.path.exists(path) else {}
 
 
 def videos(library):
@@ -129,7 +136,8 @@ def plan(library, names, skip_hdr=False, only=None, probe=None, profile="web-fil
 def main(argv=None):
     p = argparse.ArgumentParser(description="Queue the light web version of every film.")
     p.add_argument("--library", required=True, help="library root on this server")
-    p.add_argument("--names", default=os.path.join(HERE, "film_web_names.json"))
+    p.add_argument("--names", help="the names of the films (see the top), default <library>/.convert/film_web_names.json: "
+                                   "the names of the files of the library, so not in this repository")
     p.add_argument("--apply", action="store_true", help="link and queue; without it only the plan is printed")
     p.add_argument("--no-hdr", action="store_true", help="leave the HDR films out (the converter tone-maps them to SDR)")
     p.add_argument("--only", help="only the films whose name has this text")
@@ -141,7 +149,7 @@ def main(argv=None):
                         "only a picture H.264 8-bit can be copied")
     a = p.parse_args(argv)
     library = os.path.realpath(a.library)
-    names = jobs.read(a.names) if os.path.exists(a.names) else {}
+    names = load_names(library, a.names)
     rows = plan(library, names, a.no_hdr, a.only, profile=a.profile)
     todo = [r for r in rows if r[2] == "queue"]
     if a.limit is not None:
