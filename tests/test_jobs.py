@@ -549,8 +549,9 @@ def test_low_lowers_the_converter_and_its_children(tmp_path):
         def nice(pid):
             return int(subprocess.run(["ps", "-o", "nice=", "-p", str(pid)], capture_output=True, text=True).stdout)
 
+        before = {nice(p) for p in worker.members(proc, None)}  # 0, unless pytest itself runs niced (a background job)
         assert worker.ease(lib, "pc", proc, None, None, "normal") is None  # not lowered
-        assert {nice(p) for p in worker.members(proc, None)} == {0}
+        assert {nice(p) for p in worker.members(proc, None)} == before
         os.makedirs(os.path.dirname(jobs.low_file(lib, "pc")))
         jobs.write(jobs.low_file(lib, "pc"), {"cpus": 0.5})
         eased = worker.ease(lib, "pc", proc, None, None, "normal")

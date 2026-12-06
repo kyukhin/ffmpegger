@@ -321,4 +321,6 @@ python -m pytest tests
 ```
 
 The tests make tiny videos with ffmpeg and convert them for real, through the
-queue too (a few seconds); without ffmpeg those are skipped.
+queue too (a few seconds); without ffmpeg those are skipped. Burning in subtitles and the clock needs an ffmpeg with
+libass: Homebrew's `ffmpeg` has none (10 tests fail with `No such filter: 'subtitles'`), its keg-only `ffmpeg-full`
+has it (`brew install ffmpeg-full`), and `tests/conftest.py` puts it first in the PATH when it is installed.
