@@ -16,6 +16,8 @@ Without labels, a torrent inside a profile's folder (profiles.json) is queued wi
     enqueue.py --library /mnt/lib --profile bmw /mnt/lib/films/Rio.mkv
     enqueue.py --library /mnt/lib --labels "show:Better Call Saul,convert:bmw" /mnt/lib/0unsort/BCS.S03
     enqueue.py --library /mnt/lib --labels "convert:bmw,ts" "/mnt/lib/0unsort/Some lectures"
+    enqueue.py --library /mnt/lib --profile bmw --timestamp --arg=--ignore_no_subtitles /mnt/lib/films/Shrek.2.2004
+                                    # a film the profile stops on: one more flag for this job only
 
 It only links files and writes job files into the queue on the share; worker.py
 does the converting. Results go to 0conv/<the profile's results folder>/ plus the source's
@@ -89,10 +91,10 @@ def parse_labels(text):
     return out
 
 
-def queue(library, cfg, rel, name, is_dir, timestamp=False, redo=False):
+def queue(library, cfg, rel, name, is_dir, timestamp=False, redo=False, extra=()):
     """Writes the job unless the same source is already waiting or running for this profile. timestamp: the
     time from the start in the corner; redo: over the results already there (a result is replaced only when
-    the new one is complete); for this job only."""
+    the new one is complete); extra: more flags for convert_eng.py (--arg); for this job only."""
     for state in ("queue", "running"):
         for job_id, job in jobs.listing(library, state):
             if job.get("path") == rel and job.get("profile") == name:
@@ -105,7 +107,7 @@ def queue(library, cfg, rel, name, is_dir, timestamp=False, redo=False):
         "profile": name,
         "output": output_of(cfg, name, rel, is_dir),
         "args": cfg.get("common", []) + cfg["profiles"][name]["args"] + (["--timestamp"] if timestamp else [])
-                + (["-y"] if redo else []),
+                + (["-y"] if redo else []) + list(extra),
         "timestamp": timestamp,
         "redo": redo,
         "queued": jobs.now(),
@@ -124,6 +126,9 @@ def main(argv=None):
     p.add_argument("--series", default="series", help="the shows' folder in the library, default series")
     p.add_argument("--timestamp", action="store_true", help="the time from the start in the corner, as the ts label")
     p.add_argument("--redo", action="store_true", help="convert again over the results there, as the redo label")
+    p.add_argument("--arg", action="append", default=[], metavar="FLAG",
+                   help="one more flag for convert_eng.py in this job, written --arg=--ignore_no_subtitles or "
+                        "--arg=--astream=0:1; repeat for more. For a film the profile cannot convert as it is")
     p.add_argument("path", nargs="?", help="default: $TR_TORRENT_DIR/$TR_TORRENT_NAME")
     a = p.parse_args(argv)
 
@@ -172,7 +177,7 @@ def main(argv=None):
     for name in names:
         for source, is_dir in sources:
             queue(library, cfg, source, name, is_dir, timestamp=a.timestamp or labels["ts"],
-                  redo=a.redo or labels["redo"])
+                  redo=a.redo or labels["redo"], extra=a.arg)
     return 1 if unknown else 0
 
 

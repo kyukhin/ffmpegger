@@ -170,6 +170,22 @@ def put(lib, job_id, state="queue", **job):
     jobs.write(jobs.file(str(lib), state, job_id), dict({"id": job_id, "args": []}, **job))
 
 
+def test_enqueue_arg_adds_flags_to_one_job(tmp_path):
+    lib = tmp_path / "lib"
+    film = str(touch(lib / "films" / "Shrek.2.2004" / "Shrek.2.mkv"))
+    args = ["--library", str(lib), "--profiles", profiles_file(tmp_path), "--profile", "web", "--timestamp"]
+    assert enqueue.main(args + ["--arg=--ignore_no_subtitles", "--arg=--astream=0:1", str(os.path.dirname(film))]) == 0
+    [(_, job)] = jobs.listing(str(lib), "queue")
+    # After the profile's flags and the clock, nothing else is changed in the job
+    assert job["args"] == ["-f", "-s", "50", "--timestamp", "--ignore_no_subtitles", "--astream=0:1"]
+    assert job["path"] == "films/Shrek.2.2004" and job["profile"] == "web" and job["timestamp"] is True
+    # Without --arg the job is as before
+    other = str(touch(lib / "films" / "Cars.mkv"))
+    assert enqueue.main(args + [other]) == 0
+    assert {j["path"]: j["args"] for _, j in jobs.listing(str(lib), "queue")}["films/Cars.mkv"] == [
+        "-f", "-s", "50", "--timestamp"]
+
+
 def test_bump_puts_jobs_at_the_front(tmp_path):
     import bump
     lib = str(tmp_path / "lib")
