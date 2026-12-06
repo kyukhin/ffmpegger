@@ -41,6 +41,11 @@ def test_names_and_states(tmp_path):
     assert not any("0series" in r or r.endswith(".part") for r in rows)
 
 
+def test_hdr_in_ffprobes_line():
+    assert film_web.hdr_in("smpte2084,\n") and film_web.hdr_in("hevc,smpte2084,") and film_web.hdr_in("arib-std-b67")
+    assert not film_web.hdr_in("bt709,\n") and not film_web.hdr_in("") and not film_web.hdr_in("unknown,")
+
+
 def test_several_videos_without_a_name_are_not_guessed(tmp_path):
     lib = library(tmp_path)
     rows = {rel: state for rel, _, state in film_web.plan(lib, {}, probe=lambda p: False)}

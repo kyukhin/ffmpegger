@@ -67,11 +67,16 @@ def done(library, name):
     return None
 
 
+def hdr_in(output):
+    """ffprobe's csv line for the picture, 'smpte2084,' or 'hevc,smpte2084,' (the field order and a trailing comma vary)."""
+    return any(field.strip() in HDR for field in output.split(","))
+
+
 def is_hdr(path):
     try:
         r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_transfer",
                             "-of", "csv=p=0", path], capture_output=True, text=True, timeout=60)
-        return r.stdout.strip() in HDR
+        return hdr_in(r.stdout)
     except (OSError, subprocess.SubprocessError):
         return False
 
