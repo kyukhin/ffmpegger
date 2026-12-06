@@ -38,7 +38,7 @@ was downloaded:
 | `film` or `film:Rio (2011)` | arranges it into `films/Rio.2011/`, the title from the name when not given |
 | `convert:bmw` | queues a conversion with that profile, of each arranged season or film folder, else of the torrent itself; one label per profile |
 | `redo` | with `convert:`, the jobs get `-y`: convert again over the results already there (a result is replaced only when the new one is complete); without it a video converted before is skipped. For a folder already in the library: `enqueue.py --labels "convert:bmw-rus,ts,redo" PATH`, which the bot's `/tadd folder …` runs |
-| `ts` | with `convert:`, the jobs get `--timestamp`: the time from the start of each video, `mm:ss` (`hh:mm:ss` for an hour or longer), in the top right corner of the result, white with a black outline, and under it a progress bar as wide as the clock: a grey track that a white fill grows over, empty at the start and full at the end (a video of unknown length gets no bar). `convert_eng.py` writes it as an ASS file with an event a second for the clock and one `\clip` animation for the fill, laid out for the picture's final size, and libass burns it in after the subtitles, so the worker needs no font file of its own. The result goes to the same folder: a video converted without it is not converted again (`-y` would) |
+| `ts` | (the `bmw` and `bmw-rus` profiles always have it; the label is for the other profiles) with `convert:`, the jobs get `--timestamp`: the time from the start of each video, `mm:ss` (`hh:mm:ss` for an hour or longer), in the top right corner of the result, white with a black outline, and under it a progress bar as wide as the clock: a grey track that a white fill grows over, empty at the start and full at the end (a video of unknown length gets no bar). `convert_eng.py` writes it as an ASS file with an event a second for the clock and one `\clip` animation for the fill, laid out for the picture's final size, and libass burns it in after the subtitles, so the worker needs no font file of its own. The result goes to the same folder: a video converted without it is not converted again (`-y` would) |
 
 Arranging uses hardlinks: no extra space, the torrent keeps seeding from where
 it is, deleting the torrent leaves the library alone. Several torrents of one
@@ -65,8 +65,8 @@ deepest matching folder wins.
 | web-film | `0unsort/0web-film` | web-raw for a film: one light version, no `.1600k` in the name (nothing to group); queue it with `enqueue.py --output 0conv/web/films` and the source named as the film should be (a hard link `Shrek.2.2004.mkv`), and the result lands flat as `0conv/web/films/Shrek.2.2004.mp4`, `film_web.py` does this for the whole film library |
 | web-orig | `0unsort/0web-orig` | the original picture, copied and not re-encoded (`--video_copy`, H.264 8-bit only), every audio track in AAC, every text subtitle track as its own track: the original quality next to web-raw's 1600 kbit/s; into web's folder, the files named `.original.10M` |
 | web-rus | `0unsort/0web-rus` | Russian audio, no subtitles, 1600 kbit/s, at most 1080p, into web's folder |
-| bmw | `0unsort/0bmw` | as web, cropped and scaled to the car's 1920x700 screen |
-| bmw-rus | `0unsort/0bmw-rus` | as bmw, Russian audio, no subtitles, into bmw's folder |
+| bmw | `0unsort/0bmw` | as web, cropped and scaled to the car's 1920x700 screen, **always with the clock and the progress bar** (the flash has them on everything, so no `ts` label is needed) |
+| bmw-rus | `0unsort/0bmw-rus` | as bmw, Russian audio, no subtitles, with the clock and the bar, into bmw's folder |
 | ipad-rus | `0unsort/0ipad-rus` | Russian audio, no subtitles, 800 kbit/s, at most 720p |
 
 Results go to `0conv/<profile>/` plus the source's path, with its subfolders; a

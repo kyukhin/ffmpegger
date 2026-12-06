@@ -40,14 +40,14 @@
   },
   "bmw": {
    "folder": "0unsort/0bmw",
-   "about": "as web, cropped and scaled to the car's 1920x700 screen",
-   "args": ["--size_target=1600", "--video_fit=1920x700", "--settings_subtitles=force_style='Fontsize=40'"]
+   "about": "as web, cropped and scaled to the car's 1920x700 screen, with the time from the start and a progress bar in the corner (always: the flash has them on everything)",
+   "args": ["--size_target=1600", "--video_fit=1920x700", "--settings_subtitles=force_style='Fontsize=40'", "--timestamp"]
   },
   "bmw-rus": {
    "folder": "0unsort/0bmw-rus",
    "results": "bmw",
    "about": "as bmw, Russian audio, no subtitles, into bmw's folder",
-   "args": ["--size_target=1600", "--video_fit=1920x700", "--subtitles_disabled", "--audio_lang=rus"]
+   "args": ["--size_target=1600", "--video_fit=1920x700", "--subtitles_disabled", "--audio_lang=rus", "--timestamp"]
   },
   "ipad-rus": {
    "folder": "0unsort/0ipad-rus",

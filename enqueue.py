@@ -104,12 +104,14 @@ def queue(library, cfg, rel, name, is_dir, timestamp=False, redo=False, extra=()
                 log(library, "already %s as %s: %s" % ("queued" if state == "queue" else "running", job_id, rel))
                 return
     job_id = jobs.new_id(rel + "|" + name)  # one torrent can be queued for several profiles at once
+    own = cfg["profiles"][name]["args"]
+    timestamp = timestamp or "--timestamp" in own  # the profile may carry the clock itself (bmw: always)
     jobs.write(jobs.file(library, "queue", job_id), {
         "id": job_id,
         "path": rel,
         "profile": name,
         "output": output or output_of(cfg, name, rel, is_dir),
-        "args": cfg.get("common", []) + cfg["profiles"][name]["args"] + (["--timestamp"] if timestamp else [])
+        "args": cfg.get("common", []) + own + (["--timestamp"] if timestamp and "--timestamp" not in own else [])
                 + (["-y"] if redo else []) + list(extra),
         "timestamp": timestamp,
         "redo": redo,
