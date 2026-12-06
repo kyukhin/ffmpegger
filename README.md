@@ -98,6 +98,16 @@ one version a player has nothing to group; shows keep their `.1600k` and `.origi
   the converter tone-maps it to SDR (see below; `--no-hdr` leaves such films out, listed as `HDR`);
 - `--only TEXT` and `--limit N` queue a few first.
 
+**Replacing the mkv: `film_web.py --profile film-orig`.** A film's original is made playable by a browser in place: the
+picture is copied as it is (H.264 8-bit 4:2:0 only; HDR, HEVC, MPEG-2 and MPEG-4 films are listed as `not copyable` and
+keep their mkv: nothing of the right quality can replace them), every audio track goes to AAC **with the channels it has**
+(5.1 stays 5.1), every text subtitle track is kept as its own track. The result is `Title.N.Year.mp4` in the folder of the
+source in `films/` (profile `film-orig`, `--output films/<folder of the source>`, no name suffix), so the mp4 lies where
+the mkv was. The mkv is not touched by the conversion; once the mp4 is there the plan says `mp4 there`. An mp4 beside a
+video of another kind counts as the result, not as a second film. Removing the mkv, and with it the other hard links of the
+same file (the torrent's folder in `0unsort`, the staging link in `0unsort/0web-film`), is a separate step done only after
+the mp4 has been checked against the mkv (picture, the audio tracks and their channels, the subtitle tracks, the length).
+
 ## Names
 
 The car and players show a file's name or its title, and a release's are full

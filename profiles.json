@@ -21,6 +21,11 @@
    "about": "web-raw for a film: the light version, every audio track and text subtitle track, nothing burnt in, named like its source with no bitrate suffix (one version only, so no grouping); queue it with --output 0conv/web/films so that it lands flat",
    "args": ["--size_target=1600", "--max_height=1080", "--keep_tracks"]
   },
+  "film-orig": {
+   "folder": "0unsort/0film-orig",
+   "about": "a film replaced in place: the picture copied as it is (H.264 8-bit only), every audio track in AAC with the channels it has, every text subtitle track as its own track, named like its source with no suffix; queue it with --output films/<the source's folder> (film_web.py --profile film-orig does) so that the mp4 lies where the mkv was",
+   "args": ["--video_copy"]
+  },
   "web-orig": {
    "folder": "0unsort/0web-orig",
    "results": "web",

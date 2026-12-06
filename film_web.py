@@ -13,6 +13,7 @@ the converter tone-maps it to SDR (--no-hdr leaves such films out of the plan, l
     film_web.py --library /mnt/lib                    # the plan, nothing is changed
     film_web.py --library /mnt/lib --apply            # link and queue every film that is not done
     film_web.py --library /mnt/lib --apply --only Shrek --limit 3
+    film_web.py --library /mnt/lib --profile film-orig --apply  # the mkv replaced: Title.N.Year.mp4 next to it in films/
 """
 import argparse
 import json
@@ -31,7 +32,8 @@ HDR = ("smpte2084", "arib-std-b67")
 
 
 def videos(library):
-    """The films' sources, relative to the library, without the shows' folder and unfinished downloads."""
+    """The films' sources, relative to the library, without the shows' folder and unfinished downloads. An mp4 beside a
+    video of another kind (the mkv) is the result of film-orig, not a second film: it is left out."""
     root = os.path.join(library, "films")
     found = []
     for folder, dirs, files in os.walk(root):
@@ -40,7 +42,8 @@ def videos(library):
         for f in files:
             if f.lower().endswith(EXTS):
                 found.append(os.path.relpath(os.path.join(folder, f), library).replace(os.sep, "/"))
-    return sorted(found)
+    other = {os.path.dirname(r) for r in found if not r.lower().endswith(".mp4")}
+    return sorted(r for r in found if not (r.lower().endswith(".mp4") and os.path.dirname(r) in other))
 
 
 def name_of(rel, names, siblings):
@@ -56,8 +59,10 @@ def name_of(rel, names, siblings):
     return None, "several videos in %s, name it in film_web_names.json" % os.path.dirname(rel)
 
 
-def done(library, name):
-    """How the film is there already: flat, in a folder of its name, or not."""
+def done(library, name, profile="web-film", rel=""):
+    """How the film is there already: flat, in a folder of its name, or not. film-orig: the mp4 next to the source."""
+    if profile == "film-orig":
+        return "mp4 there" if os.path.exists(os.path.join(library, os.path.dirname(rel), name + ".mp4")) else None
     out = os.path.join(library, OUTPUT)
     if os.path.exists(os.path.join(out, name + ".mp4")):
         return "flat"
@@ -65,6 +70,17 @@ def done(library, name):
     if os.path.isdir(folder) and any(f.endswith(".mp4") for f in os.listdir(folder)):
         return "in a folder"
     return None
+
+
+def can_copy(path):
+    """The picture can go into the mp4 as it is and plays in a browser: H.264 8-bit 4:2:0 (what web-orig takes)."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,pix_fmt",
+                            "-of", "csv=p=0", path], capture_output=True, text=True, timeout=60)
+        fields = [x.strip() for x in r.stdout.split(",") if x.strip()]
+        return "h264" in fields and "yuv420p" in fields
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def hdr_in(output):
@@ -81,8 +97,10 @@ def is_hdr(path):
         return False
 
 
-def plan(library, names, skip_hdr=False, only=None, probe=is_hdr):
-    """[(rel, name, state)] for every source; state is queue, flat, in a folder, hdr (left out: skip_hdr), or why not."""
+def plan(library, names, skip_hdr=False, only=None, probe=None, profile="web-film", copyable=None):
+    """[(rel, name, state)] for every source; state is queue, flat, in a folder, mp4 there (film-orig), hdr (left out:
+    skip_hdr), not copyable (film-orig takes only a picture it can copy), or why not."""
+    probe, copyable = probe or is_hdr, copyable or can_copy  # looked up now, so that a test can put its own in
     rels = videos(library)
     siblings = {}
     for r in rels:
@@ -98,8 +116,11 @@ def plan(library, names, skip_hdr=False, only=None, probe=is_hdr):
             rows.append((rel, name, "same name as " + seen[name]))
         else:
             seen[name] = rel
-            state = done(library, name)
-            if not state and skip_hdr and probe(os.path.join(library, *rel.split("/"))):
+            state = done(library, name, profile, rel)
+            path = os.path.join(library, *rel.split("/"))
+            if not state and profile == "film-orig" and not copyable(path):
+                state = "not copyable"
+            elif not state and skip_hdr and probe(path):
                 state = "hdr"
             rows.append((rel, name, state or "queue"))
     return rows
@@ -113,18 +134,23 @@ def main(argv=None):
     p.add_argument("--no-hdr", action="store_true", help="leave the HDR films out (the converter tone-maps them to SDR)")
     p.add_argument("--only", help="only the films whose name has this text")
     p.add_argument("--limit", type=int, help="queue at most this many films")
+    p.add_argument("--profile", default="web-film", choices=("web-film", "film-orig"),
+                   help="web-film: the light version, flat in the web films (default); film-orig: the original picture "
+                        "copied, the audio in AAC with its channels, as Name.mp4 next to the source mkv in films/ "
+                        "(the replacement of the mkv: that is deleted only after film_replace.py has checked the mp4); "
+                        "only a picture H.264 8-bit can be copied")
     a = p.parse_args(argv)
     library = os.path.realpath(a.library)
     names = jobs.read(a.names) if os.path.exists(a.names) else {}
-    rows = plan(library, names, a.no_hdr, a.only)
+    rows = plan(library, names, a.no_hdr, a.only, profile=a.profile)
     todo = [r for r in rows if r[2] == "queue"]
     if a.limit is not None:
         todo = todo[:a.limit]
     for rel, name, state in rows:
         print("%-9s %-52s %s" % ("QUEUE" if (rel, name, state) in todo else state[:9].upper(), name or "?", rel))
     print("%d to queue, %d done, %d HDR, %d not named or skipped, %d sources" % (
-        len(todo), sum(r[2] in ("flat", "in a folder") for r in rows), sum(r[2] == "hdr" for r in rows),
-        sum(r[2] not in ("queue", "flat", "in a folder", "hdr") for r in rows), len(rows)))
+        len(todo), sum(r[2] in ("flat", "in a folder", "mp4 there") for r in rows), sum(r[2] == "hdr" for r in rows),
+        sum(r[2] not in ("queue", "flat", "in a folder", "mp4 there", "hdr") for r in rows), len(rows)))
     if not a.apply:
         print("(a plan; --apply links and queues)")
         return 0
@@ -135,7 +161,9 @@ def main(argv=None):
         link = os.path.join(stage, name + os.path.splitext(rel)[1].lower())
         if not os.path.exists(link):
             os.link(src, link)
-        enqueue.main(["--library", library, "--profile", "web-film", "--output", OUTPUT, link])
+        # film-orig writes next to the source: the new mp4 takes the place of the mkv in its folder of films/
+        out = os.path.dirname(rel) if a.profile == "film-orig" else OUTPUT
+        enqueue.main(["--library", library, "--profile", a.profile, "--output", out, link])
     return 0
 
 
