@@ -165,11 +165,13 @@ and output folders are not walked. Titles are set in place with mutagen
   left out with a warning; a video without subtitles is converted, not skipped. The mp4 muxer flags the first
   subtitle track as default whatever is asked, so a player may show it unless told otherwise. The clock (`ts`)
   is still burnt in when asked. ffmpeg writes those `mov_text` tracks with nothing set (the track 0x0, the text box
-  0,0,0,0, an opaque black background): a desktop browser draws subtitles by itself and does not care, but iOS
-  (iPhone, iPad, every browser there) draws them natively, into the corner of the screen in a dark box, and the
-  player's "Off" does not reach them. So before a result is renamed from `.part` the converter gives the subtitle
-  tracks the size of the picture (`fix_subtitle_boxes`: the track and the text box the size of the picture, the
-  background transparent; a few bytes in the file, no re-encoding, idempotent). Files made before: 
+  0,0,0,0, an opaque black background) and the first one switched on: a desktop browser draws subtitles by itself and
+  does not care, but iOS (iPhone, iPad, every browser there) draws a switched-on track natively, into the corner of the
+  screen in a dark box, and the player's "Off" does not reach it. Both the box and the flag matter (tried on an iPad:
+  the box alone left the subtitles always on, the flag alone left a chosen track in the corner). So before a result is
+  renamed from `.part` the converter sets the subtitle tracks right (`fix_subtitle_boxes`: the track and the text box
+  the size of the picture, the background transparent, the "enabled" flag cleared; a player still lists the track in
+  its menu; a few bytes in the file, no re-encoding, idempotent). Files made before: 
   `mp4_subs_fix.py PATH` shows what it would change, `--apply --undo undo.json PATH` changes the files and keeps
   the old bytes, `--restore undo.json` puts them back
 - **`--video_copy`** (`-vc`, the `web-orig` profile) is `--keep_tracks` with the picture copied as it is: the
