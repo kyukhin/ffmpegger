@@ -164,7 +164,14 @@ and output folders are not walked. Titles are set in place with mutagen
   player such as Jellyfin lets you switch them. Picture subtitles (PGS, VobSub) cannot go into an mp4 and are
   left out with a warning; a video without subtitles is converted, not skipped. The mp4 muxer flags the first
   subtitle track as default whatever is asked, so a player may show it unless told otherwise. The clock (`ts`)
-  is still burnt in when asked
+  is still burnt in when asked. ffmpeg writes those `mov_text` tracks with nothing set (the track 0x0, the text box
+  0,0,0,0, an opaque black background): a desktop browser draws subtitles by itself and does not care, but iOS
+  (iPhone, iPad, every browser there) draws them natively, into the corner of the screen in a dark box, and the
+  player's "Off" does not reach them. So before a result is renamed from `.part` the converter gives the subtitle
+  tracks the size of the picture (`fix_subtitle_boxes`: the track and the text box the size of the picture, the
+  background transparent; a few bytes in the file, no re-encoding, idempotent). Files made before: 
+  `mp4_subs_fix.py PATH` shows what it would change, `--apply --undo undo.json PATH` changes the files and keeps
+  the old bytes, `--restore undo.json` puts them back
 - **`--video_copy`** (`-vc`, the `web-orig` profile) is `--keep_tracks` with the picture copied as it is: the
   original quality in an mp4 that plays everywhere, in a couple of minutes an episode instead of hours (2.5 min
   for a 23-minute episode on a busy Pi 5), since only the audio is encoded (AAC stereo, as always) and the

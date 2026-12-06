@@ -12,6 +12,7 @@ import os
 from os.path import basename, dirname, isdir, join, realpath, relpath, splitext
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -992,8 +993,107 @@ def convert_one(cfg, e):
                 return dict(item, status="failed", reason="ffmpeg %sfailed: %s" % (label, error),
                             seconds=round(time.time() - started))
             print("OK: FFmpeg %sfinished" % label)
+    try:
+        fixed = fix_subtitle_boxes(part)
+        if fixed:
+            print("OK: the subtitle tracks got the size of the picture (iOS draws them in the corner otherwise)")
+    except (OSError, struct.error) as e:
+        # The result is good without it (only an iPhone shows its subtitles badly): not a reason to fail
+        print("WARN: subtitle track size not set: %s" % e)
     os.replace(part, out)
     return dict(item, status="converted", seconds=round(time.time() - started))
+
+def _boxes(f, start, end):
+    """(type, payload offset, box end) of the MP4 boxes between start and end."""
+    pos = start
+    while pos + 8 <= end:
+        f.seek(pos)
+        size, kind = struct.unpack(">I4s", f.read(8))
+        header = 8
+        if size == 1:
+            size = struct.unpack(">Q", f.read(8))[0]
+            header = 16
+        elif size == 0:
+            size = end - pos
+        if size < header or pos + size > end:
+            return
+        yield kind, pos + header, pos + size
+        pos += size
+
+
+def _box(f, start, end, kind):
+    return next(((s, e) for k, s, e in _boxes(f, start, end) if k == kind), None)
+
+
+def fix_subtitle_boxes(path, apply=True):
+    """Gives the subtitle tracks of an MP4 the size of the picture. ffmpeg writes a mov_text track with nothing set: the
+    track 0x0, the text box 0,0,0,0 and an opaque black background. A desktop browser draws subtitles itself and takes no
+    notice; iOS draws them natively, puts the text into the empty box (a corner of the screen, in a dark box) and the
+    player's "Off" does not reach it. Sets the track size and the text box to the picture's and a black background to
+    transparent: a few bytes each, in the file, nothing is re-encoded. Idempotent. Returns [(offset, old bytes, new
+    bytes)]; with apply false the file is not written, the list says what would change."""
+    changes = []
+    with open(path, "r+b" if apply else "rb") as f:
+        f.seek(0, 2)
+        moov = _box(f, 0, f.tell(), b"moov")
+        if not moov:
+            return changes
+        traks = [(s, e) for k, s, e in _boxes(f, *moov) if k == b"trak"]
+
+        def kind_of(s, e):
+            mdia = _box(f, s, e, b"mdia")
+            hdlr = _box(f, *mdia, b"hdlr") if mdia else None
+            if not hdlr:
+                return None, None
+            f.seek(hdlr[0] + 8)  # version and flags, pre_defined, then the handler type
+            return f.read(4), mdia
+
+        def size_at(tkhd):
+            f.seek(tkhd[0])  # width and height as 16.16, after the matrix
+            return tkhd[0] + (88 if f.read(1)[0] == 1 else 76)
+
+        vw = vh = 0
+        for s, e in traks:
+            if kind_of(s, e)[0] == b"vide":
+                tkhd = _box(f, s, e, b"tkhd")
+                if tkhd:
+                    f.seek(size_at(tkhd))
+                    vw, vh = struct.unpack(">II", f.read(8))
+                break
+        width, height = vw >> 16, vh >> 16
+        if not (0 < width < 32768 and 0 < height < 32768):
+            return changes
+        for s, e in traks:
+            kind, mdia = kind_of(s, e)
+            if kind != b"sbtl":
+                continue
+            todo = []
+            tkhd = _box(f, s, e, b"tkhd")
+            if tkhd:
+                f.seek(size_at(tkhd))
+                if f.read(8) == bytes(8):
+                    todo.append((size_at(tkhd), struct.pack(">II", vw, vh)))
+            minf = _box(f, *mdia, b"minf")
+            stbl = _box(f, *minf, b"stbl") if minf else None
+            stsd = _box(f, *stbl, b"stsd") if stbl else None
+            if stsd:
+                f.seek(stsd[0] + 8)  # version, flags, entry count; then the first entry: size, type
+                if f.read(8)[4:] == b"tx3g":
+                    at = stsd[0] + 16 + 14  # after the type, 6 + 2 bytes of references, 4 of flags, 2 of justification
+                    f.seek(at)
+                    background, box = f.read(4), f.read(8)
+                    if box == bytes(8):
+                        todo.append((at, (bytes(4) if background == b"\0\0\0\xff" else background)
+                                     + struct.pack(">hhhh", 0, 0, height, width)))
+            for at, new in todo:
+                f.seek(at)
+                old = f.read(len(new))
+                changes.append((at, old, new))
+                if apply:
+                    f.seek(at)
+                    f.write(new)
+    return changes
+
 
 def write_report(cfg, report):
     if not cfg["report"]:
