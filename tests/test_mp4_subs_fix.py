@@ -29,6 +29,12 @@ def make_mp4(path, subs=("eng", "rus")):
     return str(path)
 
 
+def streams(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:stream_disposition=default",
+                        "-of", "json", path], capture_output=True, text=True, check=True)
+    return [(x["codec_type"], x["disposition"]["default"]) for x in json.loads(r.stdout)["streams"]]
+
+
 def sha(path):
     return hashlib.sha256(open(path, "rb").read()).hexdigest()
 
@@ -37,18 +43,23 @@ def sha(path):
 def test_empty_subtitle_boxes_get_the_size_of_the_picture(tmp_path):
     mp4 = make_mp4(tmp_path / "m.mp4")
     size, before = os.path.getsize(mp4), sha(mp4)
+    # ffmpeg switches the first subtitle track on although nobody asked
+    assert streams(mp4).count(("subtitle", 1)) == 1
     would = ce.fix_subtitle_boxes(mp4, apply=False)
-    # Two subtitle tracks, each: the size of the track and the text box with the background
-    assert len(would) == 4 and sha(mp4) == before  # a look changes nothing
+    # Two subtitle tracks, each: the size of the track, the text box with the background; the first one is on
+    assert len(would) == 5 and sha(mp4) == before  # a look changes nothing
     boxes = [new for _, _, new in would if len(new) == 12]
     assert len(boxes) == 2
     for new in boxes:
         assert new[:4] == bytes(4)  # the opaque black background becomes transparent
         assert struct.unpack(">hhhh", new[4:]) == (0, 0, 90, 160)  # top, left, bottom, right of the picture
     assert sorted(new for _, _, new in would if len(new) == 8) == [struct.pack(">II", 160 << 16, 90 << 16)] * 2
-    assert all(old == bytes(8) or old[:4] == b"\0\0\0\xff" for _, old, _ in would)
-    assert len(ce.fix_subtitle_boxes(mp4)) == 4
+    assert all(old == bytes(8) or old[:4] == b"\0\0\0\xff" or (len(old) == 3 and old[2] & 1) for _, old, _ in would)
+    assert len([n for _, _, n in would if len(n) == 3]) == 1  # the flags: only one track was on
+    assert len(ce.fix_subtitle_boxes(mp4)) == 5
     assert os.path.getsize(mp4) == size
+    assert [s for s in streams(mp4) if s[0] == "subtitle"] == [("subtitle", 0), ("subtitle", 0)]  # both off, the audio as it was
+    assert ("audio", 1) in streams(mp4) and ("video", 1) in streams(mp4)
     assert ce.fix_subtitle_boxes(mp4) == []  # again: nothing to do
     # A good file still: it decodes, and both subtitle tracks are there to be read
     subprocess.run(["ffmpeg", "-v", "error", "-i", mp4, "-map", "0:v", "-map", "0:a", "-f", "null", "-"], check=True)
@@ -74,6 +85,7 @@ def test_the_converter_sets_it_on_what_it_makes(tmp_path):
     out = str(tmp_path / "0out")
     assert ce.main(["-d", movie, "-o", out, "-s", "50", "--keep_tracks"]) == 0
     assert ce.fix_subtitle_boxes(os.path.join(out, "m.mp4"), apply=False) == []  # nothing left to fix
+    assert ("subtitle", 1) not in streams(os.path.join(out, "m.mp4"))
     # The same through the copy of the picture (8-bit 4:2:0 only)
     movie = make_video(tmp_path / "c.mkv", audio=("eng",), subs=("eng", "rus"), pix_fmt="yuv420p")
     assert ce.main(["-d", movie, "-o", str(tmp_path / "0out2"), "-q", "30", "--video_copy"]) == 0

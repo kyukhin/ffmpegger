@@ -996,7 +996,7 @@ def convert_one(cfg, e):
     try:
         fixed = fix_subtitle_boxes(part)
         if fixed:
-            print("OK: the subtitle tracks got the size of the picture (iOS draws them in the corner otherwise)")
+            print("OK: the subtitle tracks set for iOS: the size of the picture, switched off (it draws them in a corner otherwise)")
     except (OSError, struct.error) as e:
         # The result is good without it (only an iPhone shows its subtitles badly): not a reason to fail
         print("WARN: subtitle track size not set: %s" % e)
@@ -1026,12 +1026,16 @@ def _box(f, start, end, kind):
 
 
 def fix_subtitle_boxes(path, apply=True):
-    """Gives the subtitle tracks of an MP4 the size of the picture. ffmpeg writes a mov_text track with nothing set: the
-    track 0x0, the text box 0,0,0,0 and an opaque black background. A desktop browser draws subtitles itself and takes no
-    notice; iOS draws them natively, puts the text into the empty box (a corner of the screen, in a dark box) and the
-    player's "Off" does not reach it. Sets the track size and the text box to the picture's and a black background to
-    transparent: a few bytes each, in the file, nothing is re-encoded. Idempotent. Returns [(offset, old bytes, new
-    bytes)]; with apply false the file is not written, the list says what would change."""
+    """Sets the subtitle tracks of an MP4 right for iOS. ffmpeg writes a mov_text track with nothing set: the track 0x0, the
+    text box 0,0,0,0, an opaque black background, and the first subtitle track switched on whatever -disposition says. A
+    desktop browser draws subtitles itself and takes no notice; iOS draws a switched-on track natively, puts the text into
+    the empty box (a corner of the screen, in a dark box), and the player's "Off" does not reach it. Both are needed: with
+    the box set and the track still on the subtitles are in the right place and always there; with the track off and the
+    box empty a track the player picks is in the corner (tried on an iPad: only both gave subtitles at the bottom that
+    come when asked). So: the track size and the text box to the picture's, a black background to transparent, the
+    "enabled" flag of the track cleared (a player still offers the track in its menu). A few bytes each, in the file,
+    nothing is re-encoded. Idempotent. Returns [(offset, old bytes, new bytes)]; with apply false the file is not
+    written, the list says what would change."""
     changes = []
     with open(path, "r+b" if apply else "rb") as f:
         f.seek(0, 2)
@@ -1073,6 +1077,10 @@ def fix_subtitle_boxes(path, apply=True):
                 f.seek(size_at(tkhd))
                 if f.read(8) == bytes(8):
                     todo.append((size_at(tkhd), struct.pack(">II", vw, vh)))
+                f.seek(tkhd[0] + 1)  # after the version byte: three bytes of flags, the first bit is "enabled"
+                flags = int.from_bytes(f.read(3), "big")
+                if flags & 1:
+                    todo.append((tkhd[0] + 1, (flags & ~1).to_bytes(3, "big")))
             minf = _box(f, *mdia, b"minf")
             stbl = _box(f, *minf, b"stbl") if minf else None
             stsd = _box(f, *stbl, b"stsd") if stbl else None
