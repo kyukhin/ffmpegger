@@ -20,7 +20,7 @@ See README.md.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Library,
-    [string]$User = "user",
+    [string]$User = $env:USERNAME,
     [ValidateSet("normal", "low")][string]$Priority = "normal",
     [switch]$AtLogon,
     [switch]$Uninstall

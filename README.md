@@ -259,7 +259,7 @@ wrapper as Transmission's `script-torrent-done-filename`:
 
 ```sh
 #!/bin/sh
-exec /home/user/ffmpegger/enqueue.py --library /mnt/lib
+exec /path/to/ffmpegger/enqueue.py --library /mnt/lib
 ```
 
 By hand: `enqueue.py --library /mnt/lib PATH`, `--profile NAME` to choose the
