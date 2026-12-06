@@ -93,11 +93,45 @@ def parse_labels(text):
     return out
 
 
+STAGE = "0unsort/0orig"
+VIDEO = (".avi", ".m4v", ".mkv")  # an mp4 is not a source to replace: it is what the replacement makes
+
+
+def stage_links(library, rel, is_dir):
+    """For an in-place profile: hard links (no room taken) of the videos of the source in a folder of their own, so that the
+    converter, which leaves its own output folder out of the search, reads the links and writes next to the originals.
+    Returns (the staged path, the results folder, the number of videos), the results folder being the source's own."""
+    src = os.path.join(library, *rel.split("/"))
+    base = rel if is_dir else posixpath.dirname(rel)
+    stage = posixpath.join(STAGE, base)
+    found = []
+    if is_dir:
+        for d, _, files in os.walk(src):
+            found += [(os.path.join(d, f), os.path.relpath(os.path.join(d, f), src)) for f in sorted(files)
+                      if f.lower().endswith(VIDEO) and not f.endswith(".part")]
+    elif src.lower().endswith(VIDEO):
+        found = [(src, os.path.basename(src))]
+    for path, inside in found:
+        link = os.path.join(library, *stage.split("/"), inside)
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        if not os.path.exists(link):
+            os.link(path, link)
+    return (stage if is_dir else posixpath.join(stage, posixpath.basename(rel))), base, len(found)
+
+
 def queue(library, cfg, rel, name, is_dir, timestamp=False, redo=False, extra=(), output=None):
     """Writes the job unless the same source is already waiting or running for this profile. timestamp: the
     time from the start in the corner; redo: over the results already there (a result is replaced only when
     the new one is complete); extra: more flags for convert_eng.py (--arg); for this job only; output: the
-    results folder relative to the library, instead of the one output_of works out."""
+    results folder relative to the library, instead of the one output_of works out. A profile with "inplace" (the
+    original made playable: the mkv's mp4 next to it) is queued for hard links of the videos, results in the source's
+    own folder; the caller that gives output itself has staged its links already."""
+    if output is None and cfg["profiles"][name].get("inplace"):
+        staged, output, count = stage_links(library, rel, is_dir)
+        if not count:
+            log(library, "no mkv, avi or m4v to replace in %s: %s" % (rel, name))
+            return
+        rel = staged
     for state in ("queue", "running"):
         for job_id, job in jobs.listing(library, state):
             if job.get("path") == rel and job.get("profile") == name:

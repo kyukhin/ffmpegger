@@ -63,7 +63,7 @@ deepest matching folder wins.
 | web | `0unsort/0web` | English audio, English subtitles burnt in, 1600 kbit/s, at most 1080p |
 | web-raw | `0unsort/0web-raw` | as web, but every audio track and every text subtitle track stays a track of its own (`--keep_tracks`), nothing is burnt in; into web's folder, the files named `.1600k` |
 | web-film | `0unsort/0web-film` | web-raw for a film: one light version, no `.1600k` in the name (nothing to group); queue it with `enqueue.py --output 0conv/web/films` and the source named as the film should be (a hard link `Shrek.2.2004.mkv`), and the result lands flat as `0conv/web/films/Shrek.2.2004.mp4`, `film_web.py` does this for the whole film library |
-| web-orig | `0unsort/0web-orig` | the original picture, copied and not re-encoded (`--video_copy`, H.264 8-bit only), every audio track in AAC, every text subtitle track as its own track: the original quality next to web-raw's 1600 kbit/s; into web's folder, the files named `.original.10M` |
+| web-orig | `0unsort/0web-orig` | **in place**: the original picture, copied and not re-encoded (`--video_copy`, H.264 8-bit only), every audio track in AAC with its own channels, every text subtitle track as its own track; the episode's (or film's) mp4 is written next to its mkv in the source's folder, with no suffix and no copy anywhere else (the mkv goes once `film_replace.py` has checked the mp4); the light version for the player is web-raw's (`film-orig` is the same, named for films) |
 | web-rus | `0unsort/0web-rus` | Russian audio, no subtitles, 1600 kbit/s, at most 1080p, into web's folder |
 | bmw | `0unsort/0bmw` | as web, cropped and scaled to the car's 1920x700 screen, **always with the clock and the progress bar** (the flash has them on everything, so no `ts` label is needed) |
 | bmw-rus | `0unsort/0bmw-rus` | as bmw, Russian audio, no subtitles, with the clock and the bar, into bmw's folder |
@@ -72,10 +72,10 @@ deepest matching folder wins.
 Results go to `0conv/<profile>/` plus the source's path, with its subfolders; a
 profile's `results` names another folder there (web-rus has `"results": "web"`,
 bmw-rus `"bmw"`: a device gets one folder whatever the language, and a video
-converted for one of the two is not converted again for the other; web-raw and web-orig
-write into web's folder too, their files told apart by the bitrate in the name, `.1600k` and
-`.original.10M`, so that the versions of an episode lie side by side in one folder of the show
-and a player makes one show of them):
+converted for one of the two is not converted again for the other; web-raw writes into
+web's folder too, its files named `.1600k`; web-orig is the exception, a profile with `"inplace"`:
+it is queued for hard links of the videos in `0unsort/0orig/<the source's path>` (the converter leaves its own
+output folder out of the search, and the output here is the source's own folder) and writes the mp4 next to the mkv):
 `series/Better.Call.Saul/s01` converts into `0conv/bmw/series/Better.Call.Saul/s01/`,
 a download into `0unsort/0web/Show.S01` into `0conv/web/Show.S01/` (the profile or
 downloads folder is dropped). With `-f` (all profiles) file names lose their
@@ -198,11 +198,10 @@ and output folders are not walked. Titles are set in place with mutagen
   a video that browsers play, H.264 8-bit 4:2:0 (what most series and cartoons are); another (HEVC, 10-bit,
   4:4:4) is skipped with that reason and wants a profile that re-encodes. Nothing that changes the picture goes
   with it: `--timestamp`, `--size_target`, `--max_height`, `--video_fit`, `--settings_video` are refused. The size
-  is about that of the source (a season of a 1080p series is some 30 GB), so its results go to the RAID1.
-  The profile adds `--name_suffix=.original.{bitrate}` (`-ns`, added to every result's name before `.mp4`,
-  `{bitrate}` being the source's rounded bitrate, `.original.10M`; `web-raw` has `.{bitrate}`, `.1600k`): a
-  player such as Jellyfin lists the versions of one episode by file name, and without it both are called the
-  same. The bitrate is known before the conversion starts, so that "already there" is told by the name
+  is about that of the source (a season of a 1080p series is some 30 GB) and, the profile being in place, the mp4 takes
+  the room of its mkv once that is removed, so nothing is kept twice. `--name_suffix` (`-ns`, added to every result's
+  name before `.mp4`; `{bitrate}` is the source's rounded bitrate: `web-raw` has `.{bitrate}`, `.1600k`, so that a
+  player such as Jellyfin can tell the versions of one episode apart) is not used by the in-place profiles
 - **Audio**: the track tagged with the wanted language (`--audio_lang`,
   default `eng`). Untagged files (`.avi`): English is taken as the second
   track, other languages as the first; `--audio_enforce N` overrides. A file

@@ -23,14 +23,15 @@
   },
   "film-orig": {
    "folder": "0unsort/0film-orig",
-   "about": "a film replaced in place: the picture copied as it is (H.264 8-bit only), every audio track in AAC with the channels it has, every text subtitle track as its own track, named like its source with no suffix; queue it with --output films/<the source's folder> (film_web.py --profile film-orig does) so that the mp4 lies where the mkv was",
+   "inplace": true,
+   "about": "a film replaced in place: the picture copied as it is (H.264 8-bit only), every audio track in AAC with the channels it has, every text subtitle track as its own track, named like its source with no suffix, the mp4 where the mkv was (film_web.py --profile film-orig gives the folder; the same as web-orig)",
    "args": ["--video_copy"]
   },
   "web-orig": {
    "folder": "0unsort/0web-orig",
-   "results": "web",
-   "about": "the original picture (H.264 8-bit only, copied, not re-encoded) with every audio track in AAC and every text subtitle track as its own track: the original quality next to web-raw's 1600 kbit/s, into web's folder, named .original.10M",
-   "args": ["--video_copy", "--name_suffix=.original.{bitrate}"]
+   "inplace": true,
+   "about": "the original made playable in place, for a show or a film: the picture copied as it is (H.264 8-bit only), every audio track in AAC with the channels it has, every text subtitle track as its own track, the episode's mp4 next to its mkv in the source's folder (no copy in the web tree: the mkv goes after film_replace.py has checked the mp4); the light version for the player is web-raw's",
+   "args": ["--video_copy"]
   },
   "web-rus": {
    "folder": "0unsort/0web-rus",
