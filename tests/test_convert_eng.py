@@ -416,6 +416,9 @@ def test_keep_options():
     assert audio == ["-map", "0:2", "-map", "0:1", "-c:a", "aac", "-ac", "2",
                      "-disposition:a:0", "default", "-disposition:a:1", "0"]
     assert subs == ["-map", "0:4", "-map", "0:5", "-c:s", "mov_text", "-disposition:s", "0"]
+    # --video_copy keeps the channels of every track: no -ac
+    assert ce.keep_options([1, 2], 1, [], None, stereo=False)[0] == [
+        "-map", "0:2", "-map", "0:1", "-c:a", "aac", "-disposition:a:0", "default", "-disposition:a:1", "0"]
     # An external .srt is the second input, after the text tracks inside
     assert "language=eng" in ce.keep_options([1], 0, [4], "/x/y.en.srt")[1]
     assert ce.keep_options([1], 0, [], None)[1] == []
@@ -706,3 +709,23 @@ def test_local_copy(tmp_path, monkeypatch):
     monkeypatch.setattr(ce.shutil, "disk_usage", lambda p: shutil._ntuple_diskusage(10, 10, 10))
     os.remove(str(folder / "0out" / "Show.S01E01.mp4"))
     assert ce.main(["-d", str(folder), "-o", str(folder / "0out"), "-s", "50", "-lc"]) == 0
+
+
+@needs_ffmpeg
+def test_video_copy_keeps_the_channels_and_the_light_version_is_stereo(tmp_path):
+    src = make_video(tmp_path / "s.mkv", audio=("eng",), subs=(), pix_fmt="yuv420p")
+    five = str(tmp_path / "lib" / "Five.mkv")
+    os.makedirs(os.path.dirname(five))
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-map", "0:v", "-map", "0:a", "-c:v", "copy", "-c:a", "ac3",
+                    "-ac", "6", five], check=True)
+
+    def channels(path):
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=channels", "-of", "csv=p=0", path],
+                           capture_output=True, text=True, check=True)
+        return [int(x) for x in r.stdout.split()]
+
+    assert channels(five) == [6]
+    assert ce.main(["-d", five, "-o", str(tmp_path / "orig"), "-q", "30", "--video_copy"]) == 0
+    assert channels(str(tmp_path / "orig" / "Five.mp4")) == [6]  # the original quality: 5.1 stays 5.1
+    assert ce.main(["-d", five, "-o", str(tmp_path / "light"), "-s", "50", "--keep_tracks"]) == 0
+    assert channels(str(tmp_path / "light" / "Five.mp4")) == [2]  # the light version is stereo

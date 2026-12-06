@@ -176,7 +176,7 @@ and output folders are not walked. Titles are set in place with mutagen
   the old bytes, `--restore undo.json` puts them back
 - **`--video_copy`** (`-vc`, the `web-orig` profile) is `--keep_tracks` with the picture copied as it is: the
   original quality in an mp4 that plays everywhere, in a couple of minutes an episode instead of hours (2.5 min
-  for a 23-minute episode on a busy Pi 5), since only the audio is encoded (AAC stereo, as always) and the
+  for a 23-minute episode on a busy Pi 5), since only the audio is encoded (AAC, with the channels each track has: a 5.1 track stays 5.1, only `web-raw` and `web-film` make stereo) and the
   file is written in one pass with the index at the start. It takes only
   a video that browsers play, H.264 8-bit 4:2:0 (what most series and cartoons are); another (HEVC, 10-bit,
   4:4:4) is skipped with that reason and wants a profile that re-encodes. Nothing that changes the picture goes

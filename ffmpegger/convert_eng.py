@@ -633,9 +633,10 @@ def keep_subtitles(streams):
     return ([s["index"] for s in subs if s.get("codec_name") in TEXT_SUBS],
             [s["index"] for s in subs if s.get("codec_name") not in TEXT_SUBS])
 
-def keep_options(audio, default, subs, external_subs):
-    """The ffmpeg options of --keep_tracks: (audio, subtitles). Every audio stream goes to AAC stereo with
-    its language and title; the default one is put first and is the only one marked, the others follow in
+def keep_options(audio, default, subs, external_subs, stereo=True):
+    """The ffmpeg options of --keep_tracks: (audio, subtitles). Every audio stream goes to AAC with
+    its language and title, in stereo (--video_copy keeps the channels the track has: stereo=False);
+    the default one is put first and is the only one marked, the others follow in
     their order. First and default have to be the same track: a browser plays the track marked default, while
     Jellyfin takes the first track for the one the browser plays and remuxes only for another, so with a
     default that is not first, choosing the first track played the default one instead. The subtitle streams
@@ -646,7 +647,7 @@ def keep_options(audio, default, subs, external_subs):
     opts_a = []
     for index in [audio[default]] + [a for n, a in enumerate(audio) if n != default]:
         opts_a += ["-map", "0:%d" % index]
-    opts_a += ["-c:a", "aac", "-ac", "2"]
+    opts_a += ["-c:a", "aac"] + (["-ac", "2"] if stereo else [])
     for n in range(len(audio)):
         opts_a += ["-disposition:a:%d" % n, "default" if n == 0 else "0"]
     opts_s = []
@@ -917,7 +918,8 @@ def convert_one(cfg, e):
             print("WRN: picture subtitles cannot go into an mp4, left out: streams", picture_ids)
         item["subtitles"] = "%d text track%s%s" % (len(text_ids), "" if len(text_ids) == 1 else "s",
                                                     " and an external one" if ext_subs else "")
-        keep_a, keep_s = keep_options(keep_ids, keep_default, text_ids, ext_subs)
+        # The original quality keeps its channels too (a 5.1 track stays 5.1 in AAC); the light versions are stereo
+        keep_a, keep_s = keep_options(keep_ids, keep_default, text_ids, ext_subs, stereo=not copy)
         print("INFO: OK: subtitles kept as tracks:", item["subtitles"])
 
     try:
