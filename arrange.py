@@ -7,7 +7,7 @@ keeps seeding from where it is and the library takes no extra space:
     arrange.py --library /mnt/lib --film /mnt/lib/0unsort/Rio.2011.1080p.BluRay.mkv
         -> films/Rio.2011/Rio.2011.mkv
 
---series films/0series puts the shows there instead of series/.
+--series films/0series puts the shows there instead of series/, --films films/0mult the films there instead of films/.
 Episodes go to their season by SxxEyy in the file name, whatever the torrent's
 layout, or by a name like "Show - 301 - Title" in a folder that names season 3.
 Lectures and the like, numbered without a season (Лекция #10, Lecture 10,
@@ -101,8 +101,8 @@ def link(src, dst, record):
     return True
 
 
-def arrange(library, source, show=None, film=False, title=None, series="series"):
-    """Links the download into <series>/<show>/sNN/ or films/<title>/; returns the record."""
+def arrange(library, source, show=None, film=False, title=None, series="series", films="films"):
+    """Links the download into <series>/<show>/sNN/ or <films>/<title>/; returns the record."""
     library = os.path.realpath(library)
     source = os.path.realpath(source)
     src_rel = os.path.relpath(source, library).replace(os.sep, "/")
@@ -208,8 +208,8 @@ def arrange(library, source, show=None, film=False, title=None, series="series")
                 record["folders"].append(record["_rel"](folder))
     else:
         record["film"] = title = dotted(safe(title or film_title(os.path.basename(source))))
-        record["where"] = "films/" + title
-        folder = os.path.join(library, "films", title)
+        record["where"] = films + "/" + title
+        folder = os.path.join(library, *films.split("/"), title)
         for full, rel in videos:
             dst = os.path.join(folder, library_name(os.path.basename(full)))
             link(full, dst, record)
@@ -232,13 +232,14 @@ def main(argv=None):
     p.add_argument("--library", required=True, help="library root on this server")
     kind = p.add_mutually_exclusive_group(required=True)
     kind.add_argument("--show", help="the show's name: its folder in --series")
-    kind.add_argument("--film", action="store_true", help="a film: films/<title>/")
+    kind.add_argument("--film", action="store_true", help="a film: <films>/<title>/")
     p.add_argument("--title", help="the film's folder, default from the download's name: Rio (2011), as Rio.2011")
     p.add_argument("--series", default="series", help="the shows' folder in the library, default series")
+    p.add_argument("--films", default="films", help="the films' folder in the library, default films")
     p.add_argument("source", help="the finished torrent, a folder or a file")
     a = p.parse_args(argv)
     try:
-        record = arrange(a.library, a.source, show=a.show, film=a.film, title=a.title, series=a.series)
+        record = arrange(a.library, a.source, show=a.show, film=a.film, title=a.title, series=a.series, films=a.films)
     except (ValueError, OSError) as e:
         print("ERR:", e, file=sys.stderr)
         return 2

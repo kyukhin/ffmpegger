@@ -39,6 +39,17 @@ was downloaded:
 | `convert:bmw` | queues a conversion with that profile, of each arranged season or film folder, else of the torrent itself; one label per profile |
 | `redo` | with `convert:`, the jobs get `-y`: convert again over the results already there (a result is replaced only when the new one is complete); without it a video converted before is skipped. For a folder already in the library: `enqueue.py --labels "convert:bmw-rus,ts,redo" PATH`, which the bot's `/tadd folder …` runs |
 | `ts` | (the `bmw` and `bmw-rus` profiles always have it; the label is for the other profiles) with `convert:`, the jobs get `--timestamp`: the time from the start of each video, `mm:ss` (`hh:mm:ss` for an hour or longer), in the top right corner of the result, white with a black outline, and under it a progress bar as wide as the clock: a grey track that a white fill grows over, empty at the start and full at the end (a video of unknown length gets no bar). `convert_eng.py` writes it as an ASS file with an event a second for the clock and one `\clip` animation for the fill, laid out for the picture's final size, and libass burns it in after the subtitles, so the worker needs no font file of its own. The result goes to the same folder: a video converted without it is not converted again (`-y` would) |
+| `mult`, `edu` | the category of the title (see below): a cartoon (film or show) or a lecture course; no label: a film or a show |
+| `web` | for the player, without naming profiles: a film gets `web-film` (the light version) and `film-orig` (the original made playable in place), a show gets `web-raw` and `web-orig` |
+| `flash` | for the car: the `bmw` profile (the clock and the bar are in it), and the title is put on the flash list `<library>/.convert/flash.json`, which `build_0flash.py` reads |
+
+**Categories.** Every title lives in the folder of its category in `films/` (in the sources and, under `0conv/web/films/`, in the
+web tree): `0films` (films), `0mult` (cartoons), `0series` (shows), `0multseries` (cartoon shows), `0edu` (lectures). The
+player has one section for each. The category comes from the label (`mult`, `edu`), else from the table
+`<library>/.convert/categories.json`, `{"Show.Name": "mult", "Course": "edu"}`, which lists the titles by name: it lives on the share,
+not in this repository, because it holds the names of the library's titles. `enqueue.py --series films/0series --films films/0films`
+gives the default folders (the wrapper Transmission runs passes them). The car's version of a show always goes to `0conv/bmw/films/0series/`
+and of a film to `0conv/bmw/films/<Title>/`, whatever the category: the flash has one layout.
 
 Arranging uses hardlinks: no extra space, the torrent keeps seeding from where
 it is, deleting the torrent leaves the library alone. Several torrents of one

@@ -71,13 +71,22 @@ def test_output_of():
 
 
 def test_parse_labels():
+    plain = {"show": None, "film": None, "convert": [], "ts": False, "redo": False,
+             "mult": False, "edu": False, "web": False, "flash": False}
     assert enqueue.parse_labels("show:Better Call Saul, convert:bmw,convert:web,kids") == \
-        {"show": "Better Call Saul", "film": None, "convert": ["bmw", "web"], "ts": False, "redo": False}
+        dict(plain, show="Better Call Saul", convert=["bmw", "web"])
     assert enqueue.parse_labels("film,convert:web+bmw")["film"] is True
     assert enqueue.parse_labels("film:Rio (2011)")["film"] == "Rio (2011)"
     assert enqueue.parse_labels("convert:bmw,ts")["ts"] is True
     assert enqueue.parse_labels("convert:bmw,redo")["redo"] is True
-    assert enqueue.parse_labels(None) == {"show": None, "film": None, "convert": [], "ts": False, "redo": False}
+    assert enqueue.parse_labels(None) == plain
+    # Where it goes (web, flash) and what it is (mult, edu): labels without a value
+    got = enqueue.parse_labels("film:Rio,mult,web,flash")
+    assert got["mult"] and got["web"] and got["flash"] and not got["edu"] and got["film"] == "Rio"
+    assert enqueue.parse_labels("show:X,edu")["edu"] is True
+    assert enqueue.parse_labels("web:x,mult:y") == plain  # a value makes it another label: ignored
+    assert enqueue.expand(enqueue.parse_labels("film:Rio,web,flash,convert:web-rus")) == ["web-rus", "web-film", "film-orig", "bmw"]
+    assert enqueue.expand(enqueue.parse_labels("show:X,web,convert:web-raw")) == ["web-raw", "web-orig"]
 
 
 def test_ts_label_adds_the_timestamp(tmp_path, monkeypatch):

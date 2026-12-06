@@ -59,19 +59,32 @@ def name_of(rel, names, siblings):
     if rel in names:
         return names[rel], ("left alone by film_web_names.json" if names[rel] is None else None)
     parts = rel.split("/")[1:]  # without "films"
+    if len(parts) > 1 and parts[0].startswith("0"):
+        parts = parts[1:]  # without the category folder: 0films, 0mult
     stem = os.path.splitext(parts[-1])[0]
-    if len(parts) == 1 or parts[0] == "0mult":
-        return stem, None
+    if len(parts) == 1:
+        return stem, None  # a file straight in films/ or in its category folder keeps its own name
     if len(siblings[os.path.dirname(rel)]) == 1:
         return parts[0], None
     return None, "several videos in %s, name it in film_web_names.json" % os.path.dirname(rel)
+
+
+def category_of(rel):
+    """The category folder of a film's source (films/0mult/...: 0mult), "" in the layout without categories."""
+    parts = rel.split("/")
+    return parts[1] if len(parts) > 2 and parts[1].startswith("0") else ""
+
+
+def web_out(rel):
+    """Where the light version of this film goes: flat in the web films of its category."""
+    return os.path.join(OUTPUT, category_of(rel)).rstrip("/")
 
 
 def done(library, name, profile="web-film", rel=""):
     """How the film is there already: flat, in a folder of its name, or not. film-orig: the mp4 next to the source."""
     if profile == "film-orig":
         return "mp4 there" if os.path.exists(os.path.join(library, os.path.dirname(rel), name + ".mp4")) else None
-    out = os.path.join(library, OUTPUT)
+    out = os.path.join(library, web_out(rel))
     if os.path.exists(os.path.join(out, name + ".mp4")):
         return "flat"
     folder = os.path.join(out, name)
@@ -171,7 +184,7 @@ def main(argv=None):
         if not os.path.exists(link):
             os.link(src, link)
         # film-orig writes next to the source: the new mp4 takes the place of the mkv in its folder of films/
-        out = os.path.dirname(rel) if a.profile == "film-orig" else OUTPUT
+        out = os.path.dirname(rel) if a.profile == "film-orig" else web_out(rel)
         enqueue.main(["--library", library, "--profile", a.profile, "--output", out, link])
     return 0
 

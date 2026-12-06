@@ -77,8 +77,9 @@ def log(library, line):
 def parse_labels(text):
     """"show:Better Call Saul,convert:bmw,convert:web,ts" -> {"show": ..., "film": ..., "convert": [...], "ts": True,
     "redo": False}. Transmission gives a script the labels comma separated; a label of its own (say "kids") is
-    ignored."""
-    out = {"show": None, "film": None, "convert": [], "ts": False, "redo": False}
+    ignored. mult, edu (the category), web, flash (where it goes) are labels without a value."""
+    out = {"show": None, "film": None, "convert": [], "ts": False, "redo": False,
+           "mult": False, "edu": False, "web": False, "flash": False}
     for label in (text or "").split(","):
         key, _, value = label.strip().partition(":")
         key, value = key.strip().lower(), value.strip()
@@ -88,13 +89,72 @@ def parse_labels(text):
             out["film"] = value or True
         elif key == "convert" and value:
             out["convert"] += [v.strip() for v in value.split("+") if v.strip()]
-        elif key in ("ts", "redo") and not value:
+        elif key in ("ts", "redo", "mult", "edu", "web", "flash") and not value:
             out[key] = True
     return out
 
 
 STAGE = "0unsort/0orig"
+WEB_STAGE = "0unsort/0web-film"  # the film's one video as <Title>.<ext>: the converter names a result after its source
+WEB_OUT, BMW_OUT = "0conv/web/films", "0conv/bmw/films"
 VIDEO = (".avi", ".m4v", ".mkv")  # an mp4 is not a source to replace: it is what the replacement makes
+SERIES_BY = {"mult": "0multseries", "edu": "0edu"}  # the category words and the folders they mean
+FILMS_BY = {"mult": "0mult", "edu": "0edu"}
+
+
+def categories(library):
+    """{show or film name: "mult" or "edu"}: what a title is, whatever its labels say; the names of the library's titles, so
+    <library>/.convert/categories.json and not the repository."""
+    try:
+        return jobs.read(os.path.join(library, jobs.QUEUE, "categories.json"))
+    except (OSError, ValueError):
+        return {}
+
+
+def category(library, labels):
+    """"mult", "edu" or None: from the labels, else from the table by the show's or the film's name."""
+    if labels["mult"]:
+        return "mult"
+    if labels["edu"]:
+        return "edu"
+    name = labels["show"] or (labels["film"] if isinstance(labels["film"], str) else None)
+    if name:
+        table = categories(library)
+        for key in (name, arrange.dotted(arrange.safe(name))):
+            if table.get(key) in SERIES_BY:
+                return table[key]
+    return None
+
+
+def swap(folder, name):
+    """films/0series -> films/<name>; a plain folder (films, series) holds the category folder: films/<name>."""
+    parent = posixpath.dirname(folder) if posixpath.basename(folder).startswith("0") else folder
+    return posixpath.join(parent, name) if parent else name
+
+
+def expand(labels):
+    """The profiles a download is converted with: convert:… as given, web (a film: the light version and the original in
+    place; a show: the same two), flash (the car's version), without repeats."""
+    out = list(labels["convert"])
+    if labels["web"]:
+        out += ["web-film", "film-orig"] if labels["film"] and not labels["show"] else ["web-raw", "web-orig"]
+    if labels["flash"]:
+        out += ["bmw"]
+    return list(dict.fromkeys(out))
+
+
+def register_flash(library, kind, name):
+    """Puts a film or a show on the list of what the flash holds (<library>/.convert/flash.json, which build_0flash.py reads)."""
+    path = os.path.join(library, jobs.QUEUE, "flash.json")
+    try:
+        listed = jobs.read(path)
+    except (OSError, ValueError):
+        listed = {}
+    names = listed.setdefault(kind, [])
+    if name not in names:
+        names.append(name)
+        jobs.write(path, listed)
+        log(library, "on the flash list: %s %s" % (kind[:-1], name))
 
 
 def stage_links(library, rel, is_dir):
@@ -156,6 +216,28 @@ def queue(library, cfg, rel, name, is_dir, timestamp=False, redo=False, extra=()
                                                " over the results there" if redo else "", job_id, rel))
 
 
+def queue_film(library, cfg, folder, name, **kw):
+    """A film arranged into <films>/<category>/<Title>/: its one video is hard-linked as <Title>.<ext> in 0unsort/0web-film
+    (the converter names a result after its source) and the job is for that link. The results: web-film flat in
+    0conv/web/films/<category>, an in-place profile (film-orig, web-orig) next to the video, bmw in 0conv/bmw/films/<Title>,
+    where the flash looks for it. Any other profile, or a folder with more than one video, is queued as the folder."""
+    src = os.path.join(library, *folder.split("/"))
+    videos = [f for f in sorted(os.listdir(src)) if f.lower().endswith(VIDEO + (".mp4",)) and not f.endswith(".part")]
+    inplace = cfg["profiles"][name].get("inplace")
+    if len(videos) != 1 or not (name == "web-film" or inplace or name.startswith("bmw")):
+        return queue(library, cfg, folder, name, True, **kw)
+    title, parent = posixpath.basename(folder), posixpath.basename(posixpath.dirname(folder))
+    cat = parent if parent.startswith("0") else ""  # 0films, 0mult; "" in the layout without categories (films/<Title>)
+    ext = os.path.splitext(videos[0])[1].lower()
+    link = os.path.join(library, *WEB_STAGE.split("/"), title + ext)
+    os.makedirs(os.path.dirname(link), exist_ok=True)
+    if not os.path.exists(link):
+        os.link(os.path.join(src, videos[0]), link)
+    out = (posixpath.join(WEB_OUT, cat).rstrip("/") if name == "web-film" else folder if inplace
+           else posixpath.join(BMW_OUT, title))
+    queue(library, cfg, posixpath.join(WEB_STAGE, title + ext), name, False, output=out, **kw)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="Queue a finished torrent for conversion.")
     p.add_argument("--library", required=True, help="library root on this server, the folder the share serves")
@@ -163,6 +245,7 @@ def main(argv=None):
     p.add_argument("--profile", help="use this profile whatever the folder")
     p.add_argument("--labels", help="as Transmission's labels, comma separated; default: $TR_TORRENT_LABELS")
     p.add_argument("--series", default="series", help="the shows' folder in the library, default series")
+    p.add_argument("--films", default="films", help="the films' folder in the library, default films")
     p.add_argument("--timestamp", action="store_true", help="the time from the start in the corner, as the ts label")
     p.add_argument("--redo", action="store_true", help="convert again over the results there, as the redo label")
     p.add_argument("--arg", action="append", default=[], metavar="FLAG",
@@ -192,7 +275,7 @@ def main(argv=None):
     cfg = jobs.read(a.profiles)
     profiles = cfg["profiles"]
     labels = parse_labels(a.labels if a.labels is not None else os.environ.get("TR_TORRENT_LABELS"))
-    names = [a.profile] if a.profile else labels["convert"]
+    names = [a.profile] if a.profile else expand(labels)
     unknown = [n for n in names if n not in profiles]
     jobs.ensure(library)
     if unknown:
@@ -201,11 +284,15 @@ def main(argv=None):
 
     # The sources to convert: the season or film folders it was arranged into, or the torrent itself
     sources = [(rel, os.path.isdir(path))]
+    arranged, series_dir = False, a.series
     if labels["show"] or labels["film"]:
+        # The category (mult, edu: from the labels or the table of titles) picks the folder it is arranged into
+        word = category(library, labels)
+        series_dir = swap(a.series, SERIES_BY[word]) if word else a.series
         try:
             record = arrange.arrange(library, path, show=labels["show"], film=bool(labels["film"]),
                                      title=labels["film"] if isinstance(labels["film"], str) else None,
-                                     series=a.series)
+                                     series=series_dir, films=swap(a.films, FILMS_BY[word]) if word else a.films)
         except (ValueError, OSError) as e:
             log(library, "cannot arrange %s: %s" % (rel, e))
             return 1
@@ -213,17 +300,30 @@ def main(argv=None):
         log(library, "arranged %s: %d placed, %d there, %d not placed, into %s"
             % (rel, len(record["placed"]), len(record["there"]), len(record["unplaced"]) + len(record["clash"]),
                ", ".join(record["folders"]) or "nothing"))
-        sources = [(f, True) for f in record["folders"]]
+        sources, arranged = [(f, True) for f in record["folders"]], True
+        if labels["flash"] and record["folders"]:
+            if labels["film"] and not labels["show"]:
+                register_flash(library, "films", record["film"])
+            else:
+                register_flash(library, "shows", arrange.dotted(arrange.safe(labels["show"])))
     elif not names:
         # No labels for us: the folder it was downloaded into decides, as before labels
         names = [n for n in [match(profiles, rel)] if n]
         if not names:
             log(library, "no profile, not queued: " + rel)
 
+    film = arranged and labels["film"] and not labels["show"]
     for name in names:
         for source, is_dir in sources:
-            queue(library, cfg, source, name, is_dir, timestamp=a.timestamp or labels["ts"],
-                  redo=a.redo or labels["redo"], extra=a.arg, output=a.output)
+            kw = dict(timestamp=a.timestamp or labels["ts"], redo=a.redo or labels["redo"], extra=a.arg)
+            if film and is_dir and not a.output:
+                queue_film(library, cfg, source, name, **kw)
+                continue
+            out = a.output
+            if not out and arranged and name.startswith("bmw") and series_dir.startswith("films/"):
+                # The flash holds every show under 0series, a cartoon series too
+                out = posixpath.join(BMW_OUT, "0series", source[len(series_dir) + 1:])
+            queue(library, cfg, source, name, is_dir, output=out, **kw)
     return 1 if unknown else 0
 
 
