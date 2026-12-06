@@ -545,6 +545,41 @@ def test_name_suffix_names_the_result(tmp_path):
     assert json.load(open(str(tmp_path / "report.json")))["videos"][0]["status"] == "exists"
 
 
+def test_non_square_pixels():
+    assert ce.non_square({"sample_aspect_ratio": "32:27"}) == (32, 27)
+    assert ce.non_square({"sample_aspect_ratio": "64:45"}) == (64, 45)
+    for v in ({"sample_aspect_ratio": "1:1"}, {"sample_aspect_ratio": "0:1"}, {"sample_aspect_ratio": "N/A"}, {}):
+        assert ce.non_square(v) is None
+
+
+def test_anamorphic_dvd_is_stretched_before_the_crop():
+    # 720x480 with SAR 32:27 is shown 854x480: the crop for 1920x700 must see that shape, not 720 wide
+    fit = cfg(video_fit=(1920, 700))
+    sq = ce.video_filters(fit, 720, 480)
+    ana = ce.video_filters(fit, 720, 480, (32, 27))
+    assert sq[0].startswith("crop=w=720") and len(sq) == 2
+    assert ana[0] == "scale=w=854:h=480,setsar=1" and ana[1].startswith("crop=w=854:h=312") and ana[2] == "scale=w=1920:h=700"
+    # Without a fit: the stretch first, then the height limit
+    assert ce.video_filters(cfg(max_height=360), 720, 480, (32, 27)) == ["scale=w=854:h=480,setsar=1", "scale=w=-2:h=360"]
+    assert ce.frame_size(cfg(max_height=360), 720, 480, (32, 27)) == (640, 360)
+    assert ce.frame_size(cfg(), 720, 480) == (720, 480)
+
+
+@needs_ffmpeg
+def test_anamorphic_source_converts(tmp_path):
+    src = str(tmp_path / "dvd" / "Film.2006.mkv")
+    os.makedirs(os.path.dirname(src))
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=5", "-f", "lavfi", "-i",
+                    "sine=frequency=440:sample_rate=8000", "-t", "1", "-vf", "setsar=4/3", "-c:v", "libx264", "-c:a", "aac",
+                    "-metadata:s:a:0", "language=eng", src], check=True)
+    out = str(tmp_path / "0out")
+    assert ce.main(["-d", src, "-o", out, "-ins", "-vf", "160x60", "-q", "30"]) == 0
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height,"
+                            "sample_aspect_ratio", "-of", "csv=p=0", os.path.join(out, "Film.2006.mp4")],
+                           capture_output=True, text=True, check=True)
+    assert probe.stdout.strip().startswith("160,60")
+
+
 def test_max_height():
     assert ce.video_filters(cfg(max_height=1080), 3840, 2160) == ["scale=w=-2:h=1080"]
     assert ce.video_filters(cfg(max_height=1080), 1920, 800) == []

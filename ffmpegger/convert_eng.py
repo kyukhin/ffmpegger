@@ -494,7 +494,7 @@ def analyze_episodes(cfg, v_list, s_list):
 def probe(cfg, video):
     """The video's streams as ffprobe sees them, or None."""
     cmd = ["ffprobe", "-v", "error", "-of", "json", "-show_entries",
-           "stream=index,codec_type,codec_name,profile,pix_fmt,width,height:stream_tags=language,title:"
+           "stream=index,codec_type,codec_name,profile,pix_fmt,width,height,sample_aspect_ratio:stream_tags=language,title:"
            "stream_disposition=attached_pic,forced,hearing_impaired",
            "-i", video]
     if cfg["verbose"]: print("DBG:", cmd)
@@ -657,10 +657,23 @@ def keep_options(audio, default, subs, external_subs):
         opts_s += ["-c:s", "mov_text", "-disposition:s", "0"]
     return opts_a, opts_s
 
-def video_filters(cfg, width, height):
-    """Crop and scale for --video_fit, or --max_height and --settings_video."""
+def non_square(v):
+    """(num, den) of a video stream's sample aspect ratio when its pixels are not square, else None. A DVD's 720x480
+    is stored squeezed and shown 853x480 (SAR 32:27): the shape of the picture is the stored size times this."""
+    m = re.fullmatch(r"(\d+):(\d+)", v.get("sample_aspect_ratio") or "")
+    if m and int(m.group(1)) and int(m.group(2)) and m.group(1) != m.group(2):
+        return int(m.group(1)), int(m.group(2))
+    return None
+
+def video_filters(cfg, width, height, sar=None):
+    """Crop and scale for --video_fit, or --max_height and --settings_video. sar: the pixel shape from non_square():
+    the picture is first stretched to the width it is shown at, so that the crop and the scale see its real shape."""
+    pre = []
+    if sar:
+        width = int(round(width * sar[0] / sar[1] / 2) * 2)  # the shown width, even
+        pre = ["scale=w=%d:h=%d,setsar=1" % (width, height)]
     if cfg["video_fit"] is None:
-        out = []
+        out = list(pre)
         if cfg["max_height"] and height > cfg["max_height"]:
             out.append("scale=w=-2:h=%d" % cfg["max_height"])  # -2: the width that keeps the shape, even
         return out + ([cfg["settings_video"]] if cfg["settings_video"] else [])
@@ -676,15 +689,17 @@ def video_filters(cfg, width, height):
     crop = "crop=w="+str(width)+":h="+str(crop_h)+":x=0"+":y="+str(shift_y)
     # Scale
     scale = "scale=w="+str(fit_w)+":h="+str(fit_h)
-    print("INFO: video track conversion command is", crop + "," + scale)
-    return [crop, scale]
+    print("INFO: video track conversion command is", ",".join(pre + [crop, scale]))
+    return pre + [crop, scale]
 
-def frame_size(cfg, width, height):
+def frame_size(cfg, width, height, sar=None):
     """The picture's size after video_filters, which the timestamp is laid out for."""
     if cfg["video_fit"] is not None:
         return cfg["video_fit"]
     if not width or not height:
         return 1920, 1080
+    if sar:
+        width = int(round(width * sar[0] / sar[1] / 2) * 2)  # stretched to the shown width first
     if cfg["max_height"] and height > cfg["max_height"]:
         return int(round(width * cfg["max_height"] / height / 2) * 2), cfg["max_height"]
     return width, height
@@ -905,7 +920,7 @@ def convert_one(cfg, e):
         print("INFO: OK: subtitles kept as tracks:", item["subtitles"])
 
     try:
-        vf = [] if copy else video_filters(cfg, v.get("width") or 0, v.get("height") or 0)
+        vf = [] if copy else video_filters(cfg, v.get("width") or 0, v.get("height") or 0, non_square(v))
     except ValueError as err:
         print("ERR:", err)
         return dict(item, status="failed", reason=str(err))
@@ -929,7 +944,8 @@ def convert_one(cfg, e):
             vf.append(subs + (":" + cfg["settings_subtitles"] if cfg["settings_subtitles"] else ""))
         if cfg["timestamp"]:
             ass = join(tmp, "timestamp.ass")
-            timestamp_ass(ass, *frame_size(cfg, v.get("width") or 0, v.get("height") or 0), duration_of(src))
+            timestamp_ass(ass, *frame_size(cfg, v.get("width") or 0, v.get("height") or 0, non_square(v)),
+                          duration_of(src))
             vf.append("subtitles=filename=" + filter_path(ass))
             item["timestamp"] = True
         if cfg["verbose"]: print("DBG: video filter setting:", vf)
