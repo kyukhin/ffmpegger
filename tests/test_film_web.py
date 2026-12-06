@@ -26,8 +26,10 @@ def test_names_and_states(tmp_path):
     lib = library(tmp_path)
     touch(os.path.join(lib, "0conv", "web", "films", "Coco.2017.mp4"))
     touch(os.path.join(lib, "0conv", "web", "films", "Home.Alone.1990", "Home.Alone.1990.1600k.mp4"))
-    rows = {rel: (name, state) for rel, name, state in
-            film_web.plan(lib, NAMES, probe=lambda p: p.endswith("Cars.2.2011.mkv"))}
+    hdr = lambda p: p.endswith("Cars.2.2011.mkv")
+    # An HDR film is queued like the rest: the converter tone-maps it
+    assert {rel: state for rel, _, state in film_web.plan(lib, NAMES, probe=hdr)}["films/0mult/Cars.2.2011.mkv"] == "queue"
+    rows = {rel: (name, state) for rel, name, state in film_web.plan(lib, NAMES, skip_hdr=True, probe=hdr)}
     assert rows["films/Shrek.2.2004/Shrek.2.mkv"] == ("Shrek.2.2004", "queue")  # the folder's name, not the file's
     assert rows["films/Interstellar.2014/Interstellar.m4v"] == ("Interstellar.2014", "queue")
     assert rows["films/0mult/Cars.1.2006.mkv"] == ("Cars.1.2006", "queue")  # 0mult keeps the file's name

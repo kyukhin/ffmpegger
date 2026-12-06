@@ -94,8 +94,8 @@ one version a player has nothing to group; shows keep their `.1600k` and `.origi
   or gives `null` for a file to leave alone (a second copy of a film);
 - the converter names a result after its source, so each film gets a hard link of its name in `0unsort/0web-film/` (no space)
   and the job is queued for the link with `enqueue.py --output 0conv/web/films`;
-- a film that is there already, flat or in a folder, is not queued again; an HDR film (PQ/HLG) is listed as `HDR` and left out
-  until the converter can tone-map it (`--hdr` queues it anyway: the colours come out grey);
+- a film that is there already, flat or in a folder, is not queued again; an HDR film (PQ/HLG) is queued like the rest and
+  the converter tone-maps it to SDR (see below; `--no-hdr` leaves such films out, listed as `HDR`);
 - `--only TEXT` and `--limit N` queue a few first.
 
 ## Names
@@ -155,6 +155,11 @@ and output folders are not walked. Titles are set in place with mutagen
   ones over SDH over forced, then the bigger file. Without one, an English
   text track inside the video. Picture subtitles (PGS, VobSub) cannot be burnt
   in: such an episode is skipped with that reason
+- **HDR**: a video whose picture is PQ or HLG (HDR10, 10-bit HEVC, often 4K) comes out pale and grey from a plain re-encode,
+  because a screen of a car or a browser shows a narrower range. The converter tone-maps it to SDR (`zscale` to linear
+  light, `tonemap=hable`, back to bt709 8-bit 4:2:0, after the scale, and the output is tagged bt709), whatever the
+  profile. It needs an ffmpeg with `zscale` (libzimg); without it the video is skipped with that reason, not
+  converted pale. `--video_copy` takes H.264 8-bit only, so an HDR film has no original version for the web
 - **`--keep_tracks`** (`-kt`, the `web-raw` profile) changes both of the above: nothing is burnt in and nothing
   is picked. Every audio track goes to AAC stereo with its language and title, the wanted language's one
   (`--audio_lang`, `--astream`, `--audio_enforce` as usual) put first and marked as the default, the others after

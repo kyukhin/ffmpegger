@@ -7,8 +7,8 @@ A film's name is what its folder is called (Shrek.2.2004/Shrek.2.mkv -> Shrek.2.
 films/0mult/ keeps its own name; film_web_names.json gives the name of the rest (several films in a folder, a name without a
 year) or null for a file to leave alone. Each source gets a hard link of that name in 0unsort/0web-film/ (the converter names
 a result after its source; a hard link costs no space), and a job for the link is queued with --output 0conv/web/films.
-A film that is already there, flat or in a folder, is left alone. A film in HDR (a PQ or HLG picture) is listed and not queued
-unless --hdr: the converter cannot tone-map yet, the colours would come out grey.
+A film that is already there, flat or in a folder, is left alone. A film in HDR (a PQ or HLG picture) is queued like any other:
+the converter tone-maps it to SDR (--no-hdr leaves such films out of the plan, listed as HDR).
 
     film_web.py --library /mnt/lib                    # the plan, nothing is changed
     film_web.py --library /mnt/lib --apply            # link and queue every film that is not done
@@ -81,8 +81,8 @@ def is_hdr(path):
         return False
 
 
-def plan(library, names, hdr_too=False, only=None, probe=is_hdr):
-    """[(rel, name, state)] for every source; state is queue, flat, in a folder, hdr, or why not."""
+def plan(library, names, skip_hdr=False, only=None, probe=is_hdr):
+    """[(rel, name, state)] for every source; state is queue, flat, in a folder, hdr (left out: skip_hdr), or why not."""
     rels = videos(library)
     siblings = {}
     for r in rels:
@@ -99,7 +99,7 @@ def plan(library, names, hdr_too=False, only=None, probe=is_hdr):
         else:
             seen[name] = rel
             state = done(library, name)
-            if not state and not hdr_too and probe(os.path.join(library, *rel.split("/"))):
+            if not state and skip_hdr and probe(os.path.join(library, *rel.split("/"))):
                 state = "hdr"
             rows.append((rel, name, state or "queue"))
     return rows
@@ -110,13 +110,13 @@ def main(argv=None):
     p.add_argument("--library", required=True, help="library root on this server")
     p.add_argument("--names", default=os.path.join(HERE, "film_web_names.json"))
     p.add_argument("--apply", action="store_true", help="link and queue; without it only the plan is printed")
-    p.add_argument("--hdr", action="store_true", help="queue the HDR films too")
+    p.add_argument("--no-hdr", action="store_true", help="leave the HDR films out (the converter tone-maps them to SDR)")
     p.add_argument("--only", help="only the films whose name has this text")
     p.add_argument("--limit", type=int, help="queue at most this many films")
     a = p.parse_args(argv)
     library = os.path.realpath(a.library)
     names = jobs.read(a.names) if os.path.exists(a.names) else {}
-    rows = plan(library, names, a.hdr, a.only)
+    rows = plan(library, names, a.no_hdr, a.only)
     todo = [r for r in rows if r[2] == "queue"]
     if a.limit is not None:
         todo = todo[:a.limit]
