@@ -19,7 +19,7 @@ Transmission done ──▶ enqueue.py ─┬─ arrange.py ──▶ series/<Sh
 | `enqueue.py` | the torrent server | Transmission's script-torrent-done: by the torrent's labels (or its folder) arranges it and queues jobs |
 | `arrange.py` | the torrent server | hardlinks a download into `series/<Show>/s01/` or `films/<Title>/` |
 | `worker.py` | the desktop | takes jobs from the queue, runs `convert_eng.py`, files the result |
-| `bump.py` | the torrent server | puts waiting jobs at the front of the queue: `bump.py --library /mnt/lib SpongeBob.SquarePants/s02`, any text of the job's path; `--wait SECONDS --count N` waits for jobs of a download that has not finished. A raised job gets a 0 in front of its id (the worker takes the name that sorts first), raised jobs keep their order, one a worker has taken is not touched |
+| `bump.py` | the torrent server | puts waiting jobs at the front of the queue: `bump.py --library /mnt/lib SpongeBob.SquarePants/s02`, any text of the job's path; `--wait SECONDS --count N` waits for jobs of a download that has not finished. A raised job gets a 0 in front of its id (the worker takes the name that sorts first), raised jobs keep their order, one a worker has taken is not touched; the bot's hub knows the 0 and does not announce the raised job as a new one |
 | `ffmpegger/jobs.py` | both | the queue layout |
 | `profiles.json` | the torrent server | folder → `convert_eng.py` arguments |
 | `install-windows.ps1` | the desktop | Python, ffmpeg, share password, logon task |
