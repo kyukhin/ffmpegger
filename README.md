@@ -51,6 +51,12 @@ not in this repository, because it holds the names of the library's titles. `enq
 gives the default folders (the wrapper Transmission runs passes them). The car's version of a show always goes to `0conv/bmw/films/0series/`
 and of a film to `0conv/bmw/films/<Title>/`, whatever the category: the flash has one layout.
 
+**Holding the in-place conversions.** A conversion in place writes the mp4 next to the mkv, so until `film_replace.py` removes the
+mkv the disk of the sources holds both. `hold.py --library /mnt/lib on` puts the waiting in-place jobs (`web-orig`, `film-orig`) aside
+in `.convert/held/` and keeps any new one there (a `/tadd … web` too) while the other conversions go on; `off` brings them back
+into the queue as they were, `status` says how it stands. It is for the time the mkv may not be replaced yet (the new mp4 not
+tried on the TV, the disk short).
+
 Arranging uses hardlinks: no extra space, the torrent keeps seeding from where
 it is, deleting the torrent leaves the library alone. Several torrents of one
 show meet in one folder; an episode already there from another release is kept

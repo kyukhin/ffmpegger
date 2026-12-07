@@ -192,15 +192,19 @@ def queue(library, cfg, rel, name, is_dir, timestamp=False, redo=False, extra=()
             log(library, "no mkv, avi or m4v to replace in %s: %s" % (rel, name))
             return
         rel = staged
-    for state in ("queue", "running"):
+    for state in ("queue", "running", "held"):
         for job_id, job in jobs.listing(library, state):
             if job.get("path") == rel and job.get("profile") == name:
-                log(library, "already %s as %s: %s" % ("queued" if state == "queue" else "running", job_id, rel))
+                log(library, "already %s as %s: %s" % ({"queue": "queued", "held": "held"}.get(state, "running"), job_id, rel))
                 return
     job_id = jobs.new_id(rel + "|" + name)  # one torrent can be queued for several profiles at once
     own = cfg["profiles"][name]["args"]
     timestamp = timestamp or "--timestamp" in own  # the profile may carry the clock itself (bmw: always)
-    jobs.write(jobs.file(library, "queue", job_id), {
+    # While hold.py has the in-place conversions on hold, such a job is put aside in held/ instead of the queue
+    held = bool(cfg["profiles"][name].get("inplace")) and os.path.exists(os.path.join(library, jobs.QUEUE, "inplace-hold"))
+    if held:
+        os.makedirs(os.path.join(library, jobs.QUEUE, "held"), exist_ok=True)
+    jobs.write(jobs.file(library, "held" if held else "queue", job_id), {
         "id": job_id,
         "path": rel,
         "profile": name,
@@ -212,8 +216,8 @@ def queue(library, cfg, rel, name, is_dir, timestamp=False, redo=False, extra=()
         "queued": jobs.now(),
         "server": os.uname().nodename if hasattr(os, "uname") else "",
     })
-    log(library, "queued %s%s%s as %s: %s" % (name, " with the time" if timestamp else "",
-                                               " over the results there" if redo else "", job_id, rel))
+    log(library, "%s %s%s%s as %s: %s" % ("held (hold.py)" if held else "queued", name, " with the time" if timestamp else "",
+                                           " over the results there" if redo else "", job_id, rel))
 
 
 def queue_film(library, cfg, folder, name, **kw):
