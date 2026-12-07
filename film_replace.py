@@ -7,7 +7,9 @@ at once, file after file (a disk that is nearly full cannot wait for the last on
   - the mp4 can be read, also its end (a conversion cut short leaves a file that opens), is not a .part;
   - the length is the same (within half a percent), the picture is H.264 8-bit of the same size;
   - the audio tracks are as many, with the same languages and the same channels (5.1 stays 5.1);
-  - every text subtitle track is there, and the mkv has no picture subtitles (PGS, VobSub) that an mp4 would lose.
+  - every text subtitle track is there, and the mkv has no picture subtitles (PGS, VobSub) that an mp4 would lose;
+  - no waiting or running job still reads it: the light version of a season is converted from the season's folder, a film's from its
+    staging link, and a source that vanishes under such a job fails it (status WAIT; the next pass finds the way clear).
 
 A film's mp4 is films/<category>/<Title>/<Title>.mp4 (named by film_web.py); an episode's is named as the converter names it
 (convert_eng.output_stems), in the folder of its mkv.
@@ -26,6 +28,7 @@ import time
 
 import film_web
 from ffmpegger import convert_eng as ce
+from ffmpegger import jobs
 
 TEXT_SUBS = ("subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text")
 SOURCES = (".avi", ".m4v", ".mkv")
@@ -137,15 +140,31 @@ def show_pairs(library):
     return out
 
 
-def replace(library, label, mkv, mp4, delete, index):
+def pending_paths(library):
+    """The paths (relative to the library) that the jobs waiting or running read: a light version of a season is converted from the
+    season's folder, a film's from its staging link."""
+    return {j.get("path", "") for state in ("queue", "running") for _, j in jobs.listing(library, state)}
+
+
+def blocked(library, mkv, paths, pending):
+    """The path of a waiting or running job that still reads this mkv (its folder, or one of its links), or None."""
+    folder = os.path.relpath(os.path.dirname(mkv), library)
+    rels = {os.path.relpath(p, library) for p in paths}
+    return next((p for p in sorted(pending) if p in rels or p == folder or folder.startswith(p + "/")), None)
+
+
+def replace(library, label, mkv, mp4, delete, index, pending=()):
     """(status, text) for one file: the mkv checked against its mp4 and, with delete and when all is well, removed."""
     if not os.path.exists(mkv):
         return "gone", "no mkv"
+    st = os.lstat(mkv)
+    paths = index.get((st.st_dev, st.st_ino), [mkv])
+    reader = blocked(library, mkv, paths, pending)
+    if reader:
+        return "wait", "a job still reads it: " + reader
     why = verify(mkv, mp4)
     if why:
         return "keep", "; ".join(why)
-    st = os.lstat(mkv)
-    paths = index.get((st.st_dev, st.st_ino), [mkv])
     elsewhere = st.st_nlink - len(paths)
     note = (", %d more links elsewhere keep the room" % elsewhere) if elsewhere > 0 else ""
     if not delete:
@@ -163,9 +182,10 @@ def once(library, names, delete, only=None, scope="all"):
     pairs = (film_pairs(library, names) if scope in ("all", "films") else []) + (show_pairs(library) if scope in ("all", "shows") else [])
     pairs = [p for p in pairs if not only or only.lower() in p[0].lower() or only.lower() in p[1].lower()]
     index = hard_links(library) if pairs else {}
+    pending = pending_paths(library)
     counts = {}
     for label, mkv, mp4 in pairs:
-        status, text = replace(library, label, mkv, mp4, delete, index)
+        status, text = replace(library, label, mkv, mp4, delete, index, pending)
         counts[status] = counts.get(status, 0) + 1
         print("%-8s %-58s %s" % (status.upper(), label[-58:], text), flush=True)
     return counts
