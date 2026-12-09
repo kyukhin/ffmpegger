@@ -495,7 +495,7 @@ def analyze_episodes(cfg, v_list, s_list):
 def probe(cfg, video):
     """The video's streams as ffprobe sees them, or None."""
     cmd = ["ffprobe", "-v", "error", "-of", "json", "-show_entries",
-           "stream=index,codec_type,codec_name,profile,pix_fmt,color_transfer,width,height,sample_aspect_ratio:"
+           "stream=index,codec_type,codec_name,profile,pix_fmt,color_transfer,width,height,sample_aspect_ratio,channel_layout:"
            "stream_tags=language,title:"
            "stream_disposition=attached_pic,forced,hearing_impaired",
            "-i", video]
@@ -656,7 +656,16 @@ def keep_subtitles(streams):
     return ([s["index"] for s in subs if s.get("codec_name") in TEXT_SUBS],
             [s["index"] for s in subs if s.get("codec_name") not in TEXT_SUBS])
 
-def keep_options(audio, default, subs, external_subs, stereo=True):
+def aac_channels(layout):
+    """The channel count to ask of the AAC encoder for a layout it cannot write, else None. The encoder takes up to 7.1 but not
+    the layouts with height channels (5.1.2, 7.1.2, 7.1.4: Atmos beds): it stops with "Could not open encoder". The heights are
+    folded into the bed: 5.1.x gives 6 channels, 7.1.x gives 8."""
+    m = re.fullmatch(r"(\d)\.(\d)\.(\d+)(?:\(.*\))?", layout or "")
+    if not m:
+        return None
+    return int(m.group(1)) + int(m.group(2))
+
+def keep_options(audio, default, subs, external_subs, stereo=True, layouts=None):
     """The ffmpeg options of --keep_tracks: (audio, subtitles). Every audio stream goes to AAC with
     its language and title, in stereo (--video_copy keeps the channels the track has: stereo=False);
     the default one is put first and is the only one marked, the others follow in
@@ -671,6 +680,11 @@ def keep_options(audio, default, subs, external_subs, stereo=True):
     for index in [audio[default]] + [a for n, a in enumerate(audio) if n != default]:
         opts_a += ["-map", "0:%d" % index]
     opts_a += ["-c:a", "aac"] + (["-ac", "2"] if stereo else [])
+    if not stereo:
+        for n, index in enumerate([audio[default]] + [a for k, a in enumerate(audio) if k != default]):
+            fold = aac_channels((layouts or {}).get(index))
+            if fold:
+                opts_a += ["-ac:a:%d" % n, str(fold)]
     for n in range(len(audio)):
         opts_a += ["-disposition:a:%d" % n, "default" if n == 0 else "0"]
     opts_s = []
@@ -942,7 +956,8 @@ def convert_one(cfg, e):
         item["subtitles"] = "%d text track%s%s" % (len(text_ids), "" if len(text_ids) == 1 else "s",
                                                     " and an external one" if ext_subs else "")
         # The original quality keeps its channels too (a 5.1 track stays 5.1 in AAC); the light versions are stereo
-        keep_a, keep_s = keep_options(keep_ids, keep_default, text_ids, ext_subs, stereo=not copy)
+        layouts = {s["index"]: s.get("channel_layout") for s in streams if s.get("codec_type") == "audio"}
+        keep_a, keep_s = keep_options(keep_ids, keep_default, text_ids, ext_subs, stereo=not copy, layouts=layouts)
         print("INFO: OK: subtitles kept as tracks:", item["subtitles"])
 
     try:

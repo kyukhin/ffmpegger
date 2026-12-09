@@ -424,6 +424,25 @@ def test_keep_options():
     assert ce.keep_options([1], 0, [], None)[1] == []
 
 
+def test_aac_channels():
+    # The AAC encoder cannot write height channels (Atmos beds): they are folded into the bed
+    assert ce.aac_channels("5.1.2") == 6
+    assert ce.aac_channels("5.1.2(back)") == 6
+    assert ce.aac_channels("7.1.4") == 8
+    for ok in ("5.1(side)", "5.1", "7.1", "stereo", "mono", "", None):
+        assert ce.aac_channels(ok) is None
+
+
+def test_keep_options_folds_heights():
+    layouts = {1: "5.1(side)", 2: "5.1.2"}
+    audio = ce.keep_options([1, 2], 1, [], None, stereo=False, layouts=layouts)[0]
+    # The 5.1.2 track is the default, so it is the first output audio stream
+    assert audio == ["-map", "0:2", "-map", "0:1", "-c:a", "aac", "-ac:a:0", "6",
+                     "-disposition:a:0", "default", "-disposition:a:1", "0"]
+    # The light versions are stereo anyway: nothing extra
+    assert "-ac:a:0" not in ce.keep_options([1, 2], 1, [], None, layouts=layouts)[0]
+
+
 @needs_ffmpeg
 def test_keep_tracks_keeps_every_track(tmp_path):
     movie = make_video(tmp_path / "m.mkv", audio=("rus", "eng", "fra"), subs=("eng", "rus"))
