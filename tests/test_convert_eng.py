@@ -424,6 +424,19 @@ def test_keep_options():
     assert ce.keep_options([1], 0, [], None)[1] == []
 
 
+@needs_ffmpeg
+def test_long_cue_streams(tmp_path):
+    # A release with a subtitle cue of hours: the mp4 muxer refuses it, so the track has to be found and left out
+    good, bad = tmp_path / "good.srt", tmp_path / "bad.srt"
+    good.write_text("1\n00:00:00,500 --> 00:00:01,500\nhello\n")
+    bad.write_text("1\n00:00:00,500 --> 05:00:00,000\nhello\n")
+    video = tmp_path / "v.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=2:r=10",
+                    "-i", str(good), "-i", str(bad), "-map", "0", "-map", "1", "-map", "2", "-c:v", "libx264", "-c:s", "srt",
+                    str(video)], check=True)
+    assert ce.long_cue_streams(str(video)) == {2}
+
+
 def test_aac_channels():
     # The AAC encoder cannot write height channels (Atmos beds): they are folded into the bed
     assert ce.aac_channels("5.1.2") == 6

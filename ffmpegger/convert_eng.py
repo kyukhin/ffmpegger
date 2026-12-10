@@ -656,6 +656,22 @@ def keep_subtitles(streams):
     return ([s["index"] for s in subs if s.get("codec_name") in TEXT_SUBS],
             [s["index"] for s in subs if s.get("codec_name") not in TEXT_SUBS])
 
+def long_cue_streams(video, limit=3600):
+    """The indexes of the subtitle streams of a file that have a cue longer than limit seconds. A broken release has one cue
+    of hours (a cue of 17 hours seen): the mp4 muxer refuses it ("Application provided duration ... is invalid") and the whole
+    conversion fails, so such a track is left out. One ffprobe pass over the subtitle packets only."""
+    res = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "s", "-show_entries", "packet=stream_index,duration_time",
+                          "-of", "csv=p=0", "-i", video], capture_output=True, encoding="utf-8", errors="replace")
+    bad = set()
+    for line in res.stdout.splitlines():
+        index, _, seconds = line.partition(",")
+        try:
+            if float(seconds) > limit:
+                bad.add(int(index))
+        except ValueError:
+            continue
+    return bad
+
 def aac_channels(layout):
     """The channel count to ask of the AAC encoder for a layout it cannot write, else None. The encoder takes up to 7.1 but not
     the layouts with height channels (5.1.2, 7.1.2, 7.1.4: Atmos beds): it stops with "Could not open encoder". The heights are
@@ -989,6 +1005,12 @@ def convert_one(cfg, e):
                 subs_src = local_copy(ext_subs, tmp)
             if ext_audio and src != video:
                 audio_src = local_copy(ext_audio, tmp)
+        if keep and text_ids:
+            broken = long_cue_streams(src)
+            if broken & set(text_ids):
+                print("WRN: subtitle streams with a cue of over an hour (broken in the source) left out:", sorted(broken & set(text_ids)))
+                text_ids = [i for i in text_ids if i not in broken]
+                keep_a, keep_s = keep_options(keep_ids, keep_default, text_ids, ext_subs, stereo=not copy, layouts=layouts)
         if burn:
             subs = ("subtitles=filename=" + filter_path(subs_src) if ext_subs
                     else "subtitles=filename=%s:si=%d" % (filter_path(src), si))
