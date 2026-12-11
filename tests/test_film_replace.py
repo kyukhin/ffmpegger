@@ -28,6 +28,8 @@ def test_a_missing_language_is_the_same_as_und():
 def test_only_a_repeated_dts_warning_is_forgiven_at_the_end_of_the_file():
     warn = "[mp4 @ 0x1] Application provided invalid, non monotonically increasing dts to muxer in stream 0: 479 >= 479\nLast message repeated 1 times\n"
     assert film_replace.real_errors(warn) == []
+    # A chapter reference to a track the mp4 does not have is a warning of the reader too: the picture and sound play
+    assert film_replace.real_errors("[mov,mp4,m4a,3gp,3g2,mj2 @ 0x3] Referenced QT chapter track not found\n") == []
     bad = warn + "[h264 @ 0x2] error while decoding MB 16 14, bytestream 472010\n"
     assert film_replace.real_errors(bad) == ["[h264 @ 0x2] error while decoding MB 16 14, bytestream 472010"]
 

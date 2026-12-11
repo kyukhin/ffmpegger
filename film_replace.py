@@ -61,7 +61,8 @@ def language(stream):
 def real_errors(stderr):
     """The lines of ffmpeg's error output that mean a broken file. The warning about a repeated dts (seen at the very end of a good
     file, 479 >= 479) and its "repeated" line are not that: the end of the file reads."""
-    return [l for l in stderr.splitlines() if l.strip() and "non monotonically increasing dts" not in l and "Last message repeated" not in l]
+    return [l for l in stderr.splitlines() if l.strip() and "non monotonically increasing dts" not in l
+            and "Last message repeated" not in l and "Referenced QT chapter track not found" not in l]
 
 
 def verify(mkv, mp4):
