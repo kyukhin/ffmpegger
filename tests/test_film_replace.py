@@ -18,6 +18,20 @@ def film(tmp_path, audio=("rus", "eng"), subs=("eng",)):
     return str(lib), mkv, os.path.join(out, "Shrek.2.2004.mp4")
 
 
+def test_a_missing_language_is_the_same_as_und():
+    assert film_replace.language({}) == film_replace.language({"tags": {"language": "und"}}) == "und"
+    assert film_replace.language({"tags": {"language": ""}}) == "und"
+    assert film_replace.language({"tags": {"language": "ENG"}}) == "eng"
+    assert film_replace.language({"tags": {"language": "rus"}}) != film_replace.language({})
+
+
+def test_only_a_repeated_dts_warning_is_forgiven_at_the_end_of_the_file():
+    warn = "[mp4 @ 0x1] Application provided invalid, non monotonically increasing dts to muxer in stream 0: 479 >= 479\nLast message repeated 1 times\n"
+    assert film_replace.real_errors(warn) == []
+    bad = warn + "[h264 @ 0x2] error while decoding MB 16 14, bytestream 472010\n"
+    assert film_replace.real_errors(bad) == ["[h264 @ 0x2] error while decoding MB 16 14, bytestream 472010"]
+
+
 @needs_ffmpeg
 def test_a_good_mp4_replaces_the_mkv_and_every_link_of_it(tmp_path, capsys):
     lib, mkv, mp4 = film(tmp_path)

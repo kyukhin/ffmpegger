@@ -52,6 +52,18 @@ def of_kind(info, kind):
     return [s for s in info["streams"] if s.get("codec_type") == kind and s.get("codec_name") not in ("mjpeg", "png", "ttf", "otf")]
 
 
+def language(stream):
+    """The language tag of a stream; none, empty and "und" are the same thing (mkv leaves it out, the mp4 writes und)."""
+    lang = ((stream.get("tags") or {}).get("language") or "").lower()
+    return lang if lang and lang != "und" else "und"
+
+
+def real_errors(stderr):
+    """The lines of ffmpeg's error output that mean a broken file. The warning about a repeated dts (seen at the very end of a good
+    file, 479 >= 479) and its "repeated" line are not that: the end of the file reads."""
+    return [l for l in stderr.splitlines() if l.strip() and "non monotonically increasing dts" not in l and "Last message repeated" not in l]
+
+
 def verify(mkv, mp4):
     """The reasons not to replace the mkv by the mp4: [] when the mp4 can take its place."""
     if not os.path.exists(mp4) or mp4.endswith(".part"):
@@ -73,7 +85,7 @@ def verify(mkv, mp4):
             why.append("size %sx%s against %sx%s" % (vb[0].get("width"), vb[0].get("height"), va[0].get("width"), va[0].get("height")))
 
     def tracks(info):
-        return sorted(((s.get("tags") or {}).get("language", "?"), s.get("channels")) for s in of_kind(info, "audio"))
+        return sorted((language(s), s.get("channels")) for s in of_kind(info, "audio"))
 
     if tracks(a) != tracks(b):
         why.append("audio tracks differ: mkv %s, mp4 %s" % (tracks(a), tracks(b)))
@@ -89,8 +101,9 @@ def verify(mkv, mp4):
     # The end of the file: a conversion cut short opens and plays the beginning
     r = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(max(0, int(db) - 40)), "-i", mp4, "-map", "0:v:0", "-t", "20",
                         "-f", "null", "-"], capture_output=True, text=True, timeout=600)
-    if r.returncode or r.stderr.strip():
-        why.append("the end of the mp4 does not read: " + r.stderr.strip()[-80:])
+    errors = real_errors(r.stderr)
+    if r.returncode or errors:
+        why.append("the end of the mp4 does not read: " + " ".join(errors)[-80:])
     return why
 
 
