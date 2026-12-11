@@ -510,6 +510,23 @@ def test_video_copy_implies_keep_tracks_and_refuses_what_changes_the_picture():
             ce.parse_args(["--video_copy", flag])
 
 
+def test_keep_channels_keeps_the_tracks_and_does_not_copy_the_picture():
+    c = ce.parse_args(["--keep_channels", "--quality=18"])
+    assert c["keep_channels"] and c["keep_tracks"] and not c["video_copy"] and c["quality"] == 18
+    assert not ce.parse_args(["--keep_tracks"])["keep_channels"]
+
+
+@needs_ffmpeg
+def test_keep_channels_reencodes_to_h264_and_keeps_every_track(tmp_path):
+    src = make_video(tmp_path / "src" / "ep.mkv", audio=("rus", "eng"), subs=("eng",), pix_fmt="yuv420p")
+    out = str(tmp_path / "out")
+    assert ce.main(["-d", src, "-o", out, "--keep_tracks", "--keep_channels", "-q", "30"]) == 0
+    mp4 = os.path.join(out, "ep.mp4")
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,codec_name", "-of", "csv=p=0", mp4],
+                       capture_output=True, text=True, check=True).stdout.split()
+    assert sorted(r) == ["h264,video", "aac,audio", "aac,audio", "mov_text,subtitle"][::-1] or sorted(r) == sorted(["h264,video", "aac,audio", "aac,audio", "mov_text,subtitle"])
+
+
 def frames(path):
     """The md5 of every decoded frame of the first video stream: equal for an untouched picture."""
     return subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-map", "0:v:0", "-f", "framemd5", "-"],

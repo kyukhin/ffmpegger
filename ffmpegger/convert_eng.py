@@ -90,6 +90,7 @@ def parse_args(argv=None):
         "ignore_no_subtitles": False,
         "keep_tracks": False,
         "video_copy": False,
+        "keep_channels": False,
         "name_suffix": "",
         "timestamp": False,
         "test_mode": False,
@@ -185,6 +186,12 @@ def parse_args(argv=None):
                              "--size_target, --max_height, --video_fit, --settings_video.",
                         action="store_true")
 
+    parser.add_argument("-kc", "--keep_channels",
+                        help="With --keep_tracks: every audio track keeps the channels it has (5.1 stays 5.1) instead "
+                             "of stereo, while the picture is still re-encoded (to H.264 8-bit, HDR tone-mapped): the "
+                             "original made playable in place from a source --video_copy cannot take (HEVC, MPEG-4, VP9).",
+                        action="store_true")
+
     parser.add_argument("-ns", "--name_suffix",
                         help="Added to the name of every result before .mp4, say .original: two versions of "
                              "one episode in a player (Jellyfin lists them by file name) tell themselves apart. "
@@ -229,8 +236,9 @@ def parse_args(argv=None):
     cfg["overwrite"] = args.yes
     cfg["subtitles_disabled"] = args.subtitles_disabled
     cfg["ignore_no_subtitles"] = args.ignore_no_subtitles
-    cfg["keep_tracks"] = args.keep_tracks or args.video_copy
+    cfg["keep_tracks"] = args.keep_tracks or args.video_copy or args.keep_channels
     cfg["video_copy"] = args.video_copy
+    cfg["keep_channels"] = args.keep_channels
     cfg["name_suffix"] = args.name_suffix
     cfg["timestamp"] = args.timestamp
     if args.quality is not None: cfg["quality"] = args.quality
@@ -973,7 +981,7 @@ def convert_one(cfg, e):
                                                     " and an external one" if ext_subs else "")
         # The original quality keeps its channels too (a 5.1 track stays 5.1 in AAC); the light versions are stereo
         layouts = {s["index"]: s.get("channel_layout") for s in streams if s.get("codec_type") == "audio"}
-        keep_a, keep_s = keep_options(keep_ids, keep_default, text_ids, ext_subs, stereo=not copy, layouts=layouts)
+        keep_a, keep_s = keep_options(keep_ids, keep_default, text_ids, ext_subs, stereo=not (copy or cfg["keep_channels"]), layouts=layouts)
         print("INFO: OK: subtitles kept as tracks:", item["subtitles"])
 
     try:
@@ -1010,7 +1018,7 @@ def convert_one(cfg, e):
             if broken & set(text_ids):
                 print("WRN: subtitle streams with a cue of over an hour (broken in the source) left out:", sorted(broken & set(text_ids)))
                 text_ids = [i for i in text_ids if i not in broken]
-                keep_a, keep_s = keep_options(keep_ids, keep_default, text_ids, ext_subs, stereo=not copy, layouts=layouts)
+                keep_a, keep_s = keep_options(keep_ids, keep_default, text_ids, ext_subs, stereo=not (copy or cfg["keep_channels"]), layouts=layouts)
         if burn:
             subs = ("subtitles=filename=" + filter_path(subs_src) if ext_subs
                     else "subtitles=filename=%s:si=%d" % (filter_path(src), si))

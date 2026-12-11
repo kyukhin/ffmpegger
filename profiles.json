@@ -33,6 +33,12 @@
    "about": "the original made playable in place, for a show or a film: the picture copied as it is (H.264 8-bit only), every audio track in AAC with the channels it has, every text subtitle track as its own track, the episode's mp4 next to its mkv in the source's folder (no copy in the web tree: the mkv goes after film_replace.py has checked the mp4); the light version for the player is web-raw's",
    "args": ["--video_copy"]
   },
+  "orig-enc": {
+   "folder": "0unsort/0orig-enc",
+   "inplace": true,
+   "about": "web-orig for a source whose picture cannot be copied (HEVC, MPEG-4, VP9): the picture re-encoded to H.264 8-bit at crf 18 (HDR tone-mapped to SDR), every audio track in AAC with the channels it has, every text subtitle track, the mp4 next to the source in its folder (film_replace.py replaces the source after the check)",
+   "args": ["--keep_tracks", "--keep_channels", "--quality=18"]
+  },
   "web-rus": {
    "folder": "0unsort/0web-rus",
    "results": "web",
