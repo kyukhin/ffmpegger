@@ -25,6 +25,28 @@ def test_a_missing_language_is_the_same_as_und():
     assert film_replace.language({"tags": {"language": "rus"}}) != film_replace.language({})
 
 
+def test_the_same_picture_in_square_pixels_has_the_same_size():
+    avi = {"width": 720, "height": 400, "sample_aspect_ratio": "80:81"}   # stored squeezed, shown 16:9
+    mp4 = {"width": 712, "height": 400, "sample_aspect_ratio": "1:1"}     # the converter made the pixels square
+    assert film_replace.same_picture_size(avi, mp4)
+    assert film_replace.same_picture_size({"width": 1920, "height": 1080}, {"width": 1920, "height": 1080, "sample_aspect_ratio": "N/A"})
+    # A real difference is still caught: another height, or a picture 5% narrower
+    assert not film_replace.same_picture_size(avi, {"width": 712, "height": 480, "sample_aspect_ratio": "1:1"})
+    assert not film_replace.same_picture_size({"width": 1920, "height": 1080}, {"width": 1824, "height": 1080})
+
+
+def test_a_layout_with_heights_is_expected_folded_in_the_mp4():
+    mkv = {"streams": [{"codec_type": "audio", "codec_name": "eac3", "channels": 8, "channel_layout": "5.1.2", "tags": {"language": "eng"}},
+                       {"codec_type": "audio", "codec_name": "ac3", "channels": 6, "channel_layout": "5.1(side)", "tags": {"language": "rus"}}]}
+    mp4 = {"streams": [{"codec_type": "audio", "codec_name": "aac", "channels": 6, "tags": {"language": "eng"}},
+                       {"codec_type": "audio", "codec_name": "aac", "channels": 6, "tags": {"language": "rus"}}]}
+    assert film_replace.audio_tracks(mkv, fold=True) == film_replace.audio_tracks(mp4) == [("eng", 6), ("rus", 6)]
+    # Without the fold the 8 channels would be a difference, and a lost channel in an ordinary track still is one
+    assert film_replace.audio_tracks(mkv) != film_replace.audio_tracks(mp4)
+    mp4["streams"][1]["channels"] = 2
+    assert film_replace.audio_tracks(mkv, fold=True) != film_replace.audio_tracks(mp4)
+
+
 def test_only_a_repeated_dts_warning_is_forgiven_at_the_end_of_the_file():
     warn = "[mp4 @ 0x1] Application provided invalid, non monotonically increasing dts to muxer in stream 0: 479 >= 479\nLast message repeated 1 times\n"
     assert film_replace.real_errors(warn) == []

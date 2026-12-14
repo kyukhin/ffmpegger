@@ -37,7 +37,7 @@ LOG = "film_replace.log"
 
 def probe(path):
     r = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
-                        "format=duration:stream=index,codec_type,codec_name,pix_fmt,width,height,channels:stream_tags=language",
+                        "format=duration:stream=index,codec_type,codec_name,pix_fmt,width,height,sample_aspect_ratio,channel_layout,channels:stream_tags=language",
                         "-of", "json", path], capture_output=True, text=True, timeout=120)
     if r.returncode:
         return None
@@ -56,6 +56,39 @@ def language(stream):
     """The language tag of a stream; none, empty and "und" are the same thing (mkv leaves it out, the mp4 writes und)."""
     lang = ((stream.get("tags") or {}).get("language") or "").lower()
     return lang if lang and lang != "und" else "und"
+
+
+def shown_width(stream):
+    """The width of the picture as it is shown: the stored width times the pixel shape (SAR). A DVD or an old avi stores 720x400 with
+    SAR 80:81; the converter stretches it to square pixels (712x400), the same picture."""
+    w, h = stream.get("width") or 0, stream.get("height") or 0
+    num, _, den = (stream.get("sample_aspect_ratio") or "").partition(":")
+    try:
+        if int(num) > 0 and int(den) > 0:
+            return w * int(num) / int(den)
+    except ValueError:
+        pass
+    return float(w)
+
+
+def same_picture_size(a, b):
+    """The two video streams show a picture of the same height and, within 1%, the same shown width."""
+    if (a.get("height") or 0) != (b.get("height") or 0):
+        return False
+    wa, wb = shown_width(a), shown_width(b)
+    return bool(wa) and abs(wa - wb) <= 0.01 * wa
+
+
+def audio_tracks(info, fold=False):
+    """[(language, channels)] of the audio tracks, sorted. fold=True for the source: the converter writes a layout with height
+    channels (5.1.2, 7.1.4) as 6 or 8 channels (ce.aac_channels), as the AAC encoder cannot take it."""
+    out = []
+    for s in of_kind(info, "audio"):
+        ch = s.get("channels")
+        if fold:
+            ch = ce.aac_channels(s.get("channel_layout")) or ch
+        out.append((language(s), ch))
+    return sorted(out)
 
 
 def real_errors(stderr):
@@ -82,14 +115,11 @@ def verify(mkv, mp4):
     else:
         if (vb[0].get("codec_name"), vb[0].get("pix_fmt")) != ("h264", "yuv420p"):
             why.append("the picture is %s %s" % (vb[0].get("codec_name"), vb[0].get("pix_fmt")))
-        if (va[0].get("width"), va[0].get("height")) != (vb[0].get("width"), vb[0].get("height")):
+        if (va[0].get("width"), va[0].get("height")) != (vb[0].get("width"), vb[0].get("height")) and not same_picture_size(va[0], vb[0]):
             why.append("size %sx%s against %sx%s" % (vb[0].get("width"), vb[0].get("height"), va[0].get("width"), va[0].get("height")))
 
-    def tracks(info):
-        return sorted((language(s), s.get("channels")) for s in of_kind(info, "audio"))
-
-    if tracks(a) != tracks(b):
-        why.append("audio tracks differ: mkv %s, mp4 %s" % (tracks(a), tracks(b)))
+    if audio_tracks(a, fold=True) != audio_tracks(b):
+        why.append("audio tracks differ: mkv %s, mp4 %s" % (audio_tracks(a, fold=True), audio_tracks(b)))
     sa, sb = of_kind(a, "subtitle"), of_kind(b, "subtitle")
     picture = [s for s in sa if s.get("codec_name") not in TEXT_SUBS]
     if picture:
