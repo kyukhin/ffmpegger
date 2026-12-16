@@ -787,3 +787,14 @@ def test_video_copy_keeps_the_channels_and_the_light_version_is_stereo(tmp_path)
     assert channels(str(tmp_path / "orig" / "Five.mp4")) == [6]  # the original quality: 5.1 stays 5.1
     assert ce.main(["-d", five, "-o", str(tmp_path / "light"), "-s", "50", "--keep_tracks"]) == 0
     assert channels(str(tmp_path / "light" / "Five.mp4")) == [2]  # the light version is stereo
+
+
+@needs_ffmpeg
+def test_every_result_has_its_moov_in_front(tmp_path):
+    # A light version (two passes, -size_target) and a crf one: a browser must not ask for the end of the file first
+    for extra in (["--size_target=200"], []):
+        src = make_video(tmp_path / ("src%d" % len(extra)) / "ep.mkv", audio=("rus", "eng"), subs=("eng",), pix_fmt="yuv420p")
+        out = str(tmp_path / ("out%d" % len(extra)))
+        assert ce.main(["-d", src, "-o", out, "--keep_tracks", "-q", "30"] + extra) == 0
+        import faststart
+        assert not faststart.at_the_end(os.path.join(out, "ep.mp4"))

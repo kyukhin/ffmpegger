@@ -1071,10 +1071,10 @@ def convert_one(cfg, e):
             steps = [("pass 1 ", common + rate + ["-pass", "1", "-passlogfile", passlog, "-an",
                                                    "-f", "null", os.devnull]),
                      ("pass 2 ", common + rate + ["-pass", "2", "-passlogfile", passlog] + (keep_s or [])
-                      + ["-f", "mp4", part])]
+                      + ["-movflags", "+faststart", "-f", "mp4", part])]
         else:
             steps = [("", common + ["-preset", "slower", "-crf", str(cfg["quality"])] + (keep_s or [])
-                      + ["-f", "mp4", part])]
+                      + ["-movflags", "+faststart", "-f", "mp4", part])]
         for label, cmd in steps:
             error = run_ffmpeg(cmd)
             if error:
