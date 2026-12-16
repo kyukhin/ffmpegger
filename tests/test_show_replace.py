@@ -33,14 +33,14 @@ def test_an_episode_with_its_mp4_is_replaced_with_every_link_the_others_stay(tmp
     out = capsys.readouterr().out
     assert out.count("OK") == 1 and "Show.S01E01.mkv" in out and "3 links" in out
     assert os.path.exists(os.path.join(folder, "Show.S01E01.mkv"))
-    assert film_replace.main(["--library", lib, "--scope", "shows", "--delete"]) == 0
+    assert film_replace.main(["--library", lib, "--scope", "shows", "--delete", "--container", "mp4"]) == 0
     assert "REMOVED" in capsys.readouterr().out
     # The mkv of the converted episode, its torrent link and its staging link are gone; the mp4 is the episode now
     assert sorted(os.listdir(folder)) == ["Show.S01E01.mp4", "Show.S01E02.mkv"]
     assert os.listdir(torrent) == ["Show.S01E02.mkv"] and os.listdir(stage) == []
     assert "Show.S01E01" in open(os.path.join(lib, film_replace.LOG)).read()
     # The episode not converted yet is left alone, and a second pass has nothing to do
-    assert film_replace.main(["--library", lib, "--scope", "shows", "--delete"]) == 0
+    assert film_replace.main(["--library", lib, "--scope", "shows", "--delete", "--container", "mp4"]) == 0
     assert "nothing to do" in capsys.readouterr().out and os.path.exists(os.path.join(folder, "Show.S01E02.mkv"))
 
 
@@ -52,9 +52,9 @@ def test_a_bad_episode_mp4_keeps_its_mkv_and_scope_films_does_not_see_shows(tmp_
     good = open(mp4, "rb").read()
     with open(mp4, "wb") as f:
         f.write(good[: len(good) // 2])  # a conversion cut short
-    assert film_replace.main(["--library", lib, "--scope", "shows", "--delete"]) == 0
+    assert film_replace.main(["--library", lib, "--scope", "shows", "--delete", "--container", "mp4"]) == 0
     assert "KEEP" in capsys.readouterr().out and os.path.exists(os.path.join(folder, "Show.S01E01.mkv"))
-    assert film_replace.main(["--library", lib, "--scope", "films", "--delete"]) == 0
+    assert film_replace.main(["--library", lib, "--scope", "films", "--delete", "--container", "mp4"]) == 0
     assert "nothing to do" in capsys.readouterr().out
 
 

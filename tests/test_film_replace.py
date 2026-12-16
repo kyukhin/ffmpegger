@@ -18,6 +18,32 @@ def film(tmp_path, audio=("rus", "eng"), subs=("eng",)):
     return str(lib), mkv, os.path.join(out, "Shrek.2.2004.mp4")
 
 
+@needs_ffmpeg
+def test_the_result_is_an_mkv_by_default(tmp_path, capsys):
+    lib, mkv, mp4 = film(tmp_path)
+    torrent = os.path.join(lib, "0unsort", "Shrek.2.2004.BluRay", "Shrek.2.mkv")
+    assert film_replace.main(["--library", lib, "--delete"]) == 0
+    out = capsys.readouterr().out
+    assert "REMOVED" in out and "an mkv" in out
+    final = mp4[:-4] + ".mkv"
+    assert os.path.exists(final) and not os.path.exists(mp4) and not os.path.exists(mkv) and not os.path.exists(torrent)
+    assert not os.path.exists(final + ".part") and ".mkv" in open(os.path.join(lib, film_replace.LOG)).read()
+    # Done: the mkv is the film now, nothing is left to replace
+    assert film_replace.main(["--library", lib, "--delete"]) == 0
+    assert "nothing to do" in capsys.readouterr().out and os.path.exists(final)
+
+
+@needs_ffmpeg
+def test_an_mkv_that_fails_its_check_leaves_the_source_and_the_mp4(tmp_path, monkeypatch, capsys):
+    import mkv_pass
+    lib, mkv, mp4 = film(tmp_path)
+    monkeypatch.setattr(mkv_pass, "check", lambda a, b, full=True: ["the packets of the video or audio differ"])
+    assert film_replace.main(["--library", lib, "--delete"]) == 0
+    assert "KEEP" in capsys.readouterr().out
+    assert os.path.exists(mkv) and os.path.exists(mp4)
+    assert not os.path.exists(mp4[:-4] + ".mkv") and not os.path.exists(mp4[:-4] + ".mkv.part")
+
+
 def test_a_missing_language_is_the_same_as_und():
     assert film_replace.language({}) == film_replace.language({"tags": {"language": "und"}}) == "und"
     assert film_replace.language({"tags": {"language": ""}}) == "und"
@@ -63,13 +89,13 @@ def test_a_good_mp4_replaces_the_mkv_and_every_link_of_it(tmp_path, capsys):
     assert film_replace.verify(mkv, mp4) == []
     assert film_replace.main(["--library", lib]) == 0  # a look removes nothing
     assert "OK" in capsys.readouterr().out and os.path.exists(mkv) and os.path.exists(torrent)
-    assert film_replace.main(["--library", lib, "--delete"]) == 0
+    assert film_replace.main(["--library", lib, "--delete", "--container", "mp4"]) == 0
     out = capsys.readouterr().out
     assert "REMOVED" in out and "2 links" in out
     assert not os.path.exists(mkv) and not os.path.exists(torrent) and os.path.exists(mp4)
     assert "Shrek.2.2004" in open(os.path.join(lib, film_replace.LOG)).read()
     # Again: the mp4 is the film now, there is nothing to replace
-    assert film_replace.main(["--library", lib, "--delete"]) == 0
+    assert film_replace.main(["--library", lib, "--delete", "--container", "mp4"]) == 0
     assert "nothing to do" in capsys.readouterr().out and os.path.exists(mp4)
 
 
@@ -86,11 +112,11 @@ def test_nothing_is_removed_unless_the_mp4_is_right(tmp_path, capsys):
     os.replace(mp4 + ".x", mp4)
     why = film_replace.verify(mkv, mp4)
     assert any("audio tracks differ" in w for w in why)
-    assert film_replace.main(["--library", lib, "--delete"]) == 0
+    assert film_replace.main(["--library", lib, "--delete", "--container", "mp4"]) == 0
     assert "KEEP" in capsys.readouterr().out and os.path.exists(mkv)
     # No mp4 at all: not a film of this kind yet, left alone
     os.remove(mp4)
-    assert film_replace.main(["--library", lib, "--delete"]) == 0
+    assert film_replace.main(["--library", lib, "--delete", "--container", "mp4"]) == 0
     assert "nothing to do" in capsys.readouterr().out and os.path.exists(mkv)
 
 

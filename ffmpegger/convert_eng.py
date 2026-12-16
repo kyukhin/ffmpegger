@@ -897,6 +897,12 @@ def output_stems(cfg, videos):
             names[v] = (stem, title) if taken.count(stem.lower()) == 1 else (splitext(basename(v))[0], title)
     return names
 
+def already_processed(video, streams):
+    """For the in-place profiles: the source is an mkv whose audio is all AAC. It is what the replacement leaves (the mp4 turned into an
+    mkv), so converting it again would only make an mp4 beside it that replaces it again; a source that was AAC from the start is as good."""
+    audio = [s for s in streams if s.get("codec_type") == "audio"]
+    return video.lower().endswith(".mkv") and bool(audio) and all(s.get("codec_name") == "aac" for s in audio)
+
 def convert_one(cfg, e):
     """Converts one video. Returns its report entry: status converted,
     exists (done before), skipped (no subtitles or audio) or failed."""
@@ -928,6 +934,9 @@ def convert_one(cfg, e):
         print("ERR: cannot find video stream.")
         return dict(item, status="failed", reason="no video stream")
     print("INFO: OK: found video track 0:%d Resolution %sx%s" % (v["index"], v.get("width"), v.get("height")))
+    if (cfg["video_copy"] or cfg["keep_channels"]) and already_processed(video, streams):
+        print("INFO: already an mkv with AAC audio (made by this conversion or as good), left as it is:", video)
+        return dict(item, status="exists")
 
     copy = cfg["video_copy"]  # the picture is not touched: the original quality
     if copy:

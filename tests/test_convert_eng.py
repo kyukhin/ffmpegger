@@ -40,7 +40,7 @@ def make_video(path, audio=("rus", "eng"), subs=("eng",), pix_fmt=None):
         f.write(SRT)
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=5"]
     for _ in audio:
-        cmd += ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=8000"]
+        cmd += ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000"]
     for _ in subs:
         cmd += ["-i", srt]
     for i in range(1 + len(audio) + len(subs)):
@@ -50,7 +50,7 @@ def make_video(path, audio=("rus", "eng"), subs=("eng",), pix_fmt=None):
     for i, lang in enumerate(subs):
         cmd += ["-metadata:s:s:%d" % i, "language=" + lang]
     cmd += ["-t", "1", "-c:v", "libx264", "-preset", "ultrafast"] + (["-pix_fmt", pix_fmt] if pix_fmt else [])
-    cmd += ["-c:a", "aac", "-c:s", "srt", str(path)]
+    cmd += ["-c:a", "ac3", "-c:s", "srt", str(path)]  # AC3 as in the real sources: an mkv with AAC only counts as already processed
     subprocess.run(cmd, check=True)
     os.remove(srt)
     return str(path)
@@ -437,6 +437,15 @@ def test_long_cue_streams(tmp_path):
     assert ce.long_cue_streams(str(video)) == {2}
 
 
+def test_an_mkv_with_aac_audio_is_already_processed():
+    aac = [{"codec_type": "video", "codec_name": "h264"}, {"codec_type": "audio", "codec_name": "aac"}, {"codec_type": "audio", "codec_name": "aac"}]
+    assert ce.already_processed("/x/Show.S01E01.mkv", aac)
+    # An mp4 is not (it is what the replacement turns into an mkv); one track not AAC, or no audio at all, is not either
+    assert not ce.already_processed("/x/Show.S01E01.mp4", aac)
+    assert not ce.already_processed("/x/a.mkv", aac + [{"codec_type": "audio", "codec_name": "ac3"}])
+    assert not ce.already_processed("/x/a.mkv", [{"codec_type": "video", "codec_name": "h264"}])
+
+
 def test_aac_channels():
     # The AAC encoder cannot write height channels (Atmos beds): they are folded into the bed
     assert ce.aac_channels("5.1.2") == 6
@@ -622,7 +631,7 @@ def test_anamorphic_source_converts(tmp_path):
     src = str(tmp_path / "dvd" / "Film.2006.mkv")
     os.makedirs(os.path.dirname(src))
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=5", "-f", "lavfi", "-i",
-                    "sine=frequency=440:sample_rate=8000", "-t", "1", "-vf", "setsar=4/3", "-c:v", "libx264", "-c:a", "aac",
+                    "sine=frequency=440:sample_rate=48000", "-t", "1", "-vf", "setsar=4/3", "-c:v", "libx264", "-c:a", "aac",
                     "-metadata:s:a:0", "language=eng", src], check=True)
     out = str(tmp_path / "0out")
     assert ce.main(["-d", src, "-o", out, "-ins", "-vf", "160x60", "-q", "30"]) == 0
@@ -697,7 +706,7 @@ def test_ten_bit_source_scaled_down_to_eight_bits(tmp_path):
     """A 4K WEB-DL is HEVC Main 10: the result must be 8-bit H.264 that plays anywhere, at --max_height."""
     src = str(tmp_path / "m.mkv")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=5",
-                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=8000", "-t", "1",
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000", "-t", "1",
                     "-metadata:s:a:0", "language=eng", "-c:v", "libx264", "-pix_fmt", "yuv420p10le", "-preset", "ultrafast", "-c:a", "aac", src],
                    check=True)
     out = str(tmp_path / "0out")

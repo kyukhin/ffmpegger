@@ -57,6 +57,15 @@ in `.convert/held/` and keeps any new one there (a `/tadd … web` too) while th
 into the queue as they were, `status` says how it stands. It is for the time the mkv may not be replaced yet (the new mp4 not
 tried on the TV, the disk short).
 
+**The result of an in-place conversion is an mkv.** The converter still writes the mp4 next to the source (it is the file `film_replace.py`
+checks against the source: length, picture size, audio tracks and channels, text subtitles, a readable end). With `--delete` (the default
+`--container mkv`) the checked mp4 is then copied stream by stream into an mkv beside it, that is checked again (`mkv_pass.check`: tracks,
+languages, chapters, length, the md5 of the packets of video and audio), the source and every hard link of it go, the mkv takes the name of the
+mp4 and the mp4 is removed. Why not leave the mp4: its index (`moov`) holds one entry for every sample of every track, tens of MB for a film with a
+few dubs, and a player reads it all before the first frame (11-26 s in Kodi over NFS on a Mi Box, 0.1-0.5 s for the mkv of the same streams).
+`--container mp4` leaves the mp4. A source that is an mkv with only AAC audio is skipped by the in-place profiles (already processed).
+`mkv_pass.py --library /mnt/lib --delete` does the same for the mp4 that are there already (one at a time, the mp4 goes only after the check).
+
 Arranging uses hardlinks: no extra space, the torrent keeps seeding from where
 it is, deleting the torrent leaves the library alone. Several torrents of one
 show meet in one folder; an episode already there from another release is kept

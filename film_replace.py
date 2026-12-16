@@ -11,6 +11,9 @@ at once, file after file (a disk that is nearly full cannot wait for the last on
   - no waiting or running job still reads it: the light version of a season is converted from the season's folder, a film's from its
     staging link, and a source that vanishes under such a job fails it (status WAIT; the next pass finds the way clear).
 
+With --delete the result is an mkv (--container mkv, the default): the checked mp4 is copied stream by stream into an mkv beside it
+(mkv_pass.py's checks again, the md5 of the packets), the source goes, the mkv takes the name of the mp4 and the mp4 is removed.
+
 A film's mp4 is films/<category>/<Title>/<Title>.mp4 (named by film_web.py); an episode's is named as the converter names it
 (convert_eng.output_stems), in the folder of its mkv.
 
@@ -197,8 +200,25 @@ def blocked(library, mkv, paths, pending):
     return next((p for p in sorted(pending) if p in rels or p == folder or folder.startswith(p + "/")), None)
 
 
-def replace(library, label, mkv, mp4, delete, index, pending=()):
-    """(status, text) for one file: the mkv checked against its mp4 and, with delete and when all is well, removed."""
+def to_mkv(mp4):
+    """An mkv made of the mp4 beside it, as <name>.mkv.part, and checked against it (mkv_pass.check, with the md5 of the packets).
+    (the part path, None) when it is good, else (None, the reason). An mp4 with many tracks has an index that a player reads for
+    10-25 s before the first frame; the mkv of the same streams opens at once."""
+    import mkv_pass  # late: mkv_pass imports this module
+    part = mp4[:-4] + ".mkv.part"
+    error = mkv_pass.remux(mp4, part)
+    why = [error] if error else mkv_pass.check(mp4, part, True)
+    if why:
+        if os.path.exists(part):
+            os.remove(part)
+        return None, "the mkv of it: " + "; ".join(why)
+    return part, None
+
+
+def replace(library, label, mkv, mp4, delete, index, pending=(), container="mkv"):
+    """(status, text) for one file: the source checked against its mp4 and, with delete and when all is well, replaced.
+    container mkv (the default): the mp4 is turned into an mkv beside it (checked again), the source and every link of it go,
+    the mkv takes the name of the mp4 and the mp4 is removed; container mp4: the mp4 stays."""
     if not os.path.exists(mkv):
         return "gone", "no mkv"
     st = os.lstat(mkv)
@@ -213,23 +233,35 @@ def replace(library, label, mkv, mp4, delete, index, pending=()):
     note = (", %d more links elsewhere keep the room" % elsewhere) if elsewhere > 0 else ""
     if not delete:
         return "ok", "%.2f GB, %d links: %s%s" % (st.st_size / 1e9, len(paths), ", ".join(os.path.relpath(p, library) for p in paths), note)
+    final = mp4
+    part = None
+    if container == "mkv":
+        final = mp4[:-4] + ".mkv"
+        if os.path.exists(final) and final not in paths:
+            return "keep", "an mkv of the result's name is there and is not the source"
+        part, why = to_mkv(mp4)
+        if why:
+            return "keep", why
     for p in paths:
         os.remove(p)
+    if part:
+        os.replace(part, final)  # the source (which may have this very name) is gone
+        os.remove(mp4)
     with open(os.path.join(library, LOG), "a") as f:
-        f.write("%s removed %s (%d bytes), the mp4 %s\n  links: %s\n" % (
-            time.strftime("%F %T"), os.path.relpath(mkv, library), st.st_size, os.path.relpath(mp4, library),
+        f.write("%s removed %s (%d bytes), the %s %s\n  links: %s\n" % (
+            time.strftime("%F %T"), os.path.relpath(mkv, library), st.st_size, "mkv" if part else "mp4", os.path.relpath(final, library),
             ", ".join(os.path.relpath(p, library) for p in paths)))
-    return "removed", "%.2f GB, %d links removed%s" % (st.st_size / 1e9, len(paths), note)
+    return "removed", "%.2f GB, %d links removed%s%s" % (st.st_size / 1e9, len(paths), note, ", the result is an mkv" if part else "")
 
 
-def once(library, names, delete, only=None, scope="all"):
+def once(library, names, delete, only=None, scope="all", container="mkv"):
     pairs = (film_pairs(library, names) if scope in ("all", "films") else []) + (show_pairs(library) if scope in ("all", "shows") else [])
     pairs = [p for p in pairs if not only or only.lower() in p[0].lower() or only.lower() in p[1].lower()]
     index = hard_links(library) if pairs else {}
     pending = pending_paths(library)
     counts = {}
     for label, mkv, mp4 in pairs:
-        status, text = replace(library, label, mkv, mp4, delete, index, pending)
+        status, text = replace(library, label, mkv, mp4, delete, index, pending, container)
         counts[status] = counts.get(status, 0) + 1
         print("%-8s %-58s %s" % (status.upper(), label[-58:], text), flush=True)
     return counts
@@ -243,13 +275,15 @@ def main(argv=None):
     p.add_argument("--only", help="only the names (or paths) with this text")
     p.add_argument("--scope", choices=("all", "films", "shows"), default="all")
     p.add_argument("--loop", type=int, metavar="SECONDS", help="with --delete: look again every so often, for ever")
+    p.add_argument("--container", choices=("mkv", "mp4"), default="mkv",
+                   help="what is left after the replacement: mkv (default: the checked mp4 is turned into an mkv, which a player opens at once) or the mp4 itself")
     a = p.parse_args(argv)
     library = os.path.realpath(a.library)
     names = film_web.load_names(library, a.names)
     if a.loop and not a.delete:
         p.error("--loop removes things: with --delete only")
     while True:
-        counts = once(library, names, a.delete, a.only, a.scope)
+        counts = once(library, names, a.delete, a.only, a.scope, a.container)
         print("%s: %s" % (time.strftime("%F %T"), ", ".join("%d %s" % (n, s) for s, n in sorted(counts.items())) or "nothing to do"), flush=True)
         if not a.loop:
             return 0
