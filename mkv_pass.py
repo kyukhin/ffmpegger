@@ -56,6 +56,11 @@ def packet_hashes(path):
     return lines or None
 
 
+def track_labels(info, kind):
+    """[(language, title)] of the tracks of one kind, sorted. No language tag and "und" are the same (an mp4 writes und, an mkv leaves it out)."""
+    return sorted((fr.language(s), (s.get("tags") or {}).get("title", "")) for s in info["streams"] if s["codec_type"] == kind)
+
+
 def check(mp4, mkv, full=True):
     """The reasons the mkv cannot take the place of the mp4: [] when it can."""
     a, b = info(mp4), info(mkv)
@@ -69,10 +74,9 @@ def check(mp4, mkv, full=True):
             why.append("%s tracks: mp4 %d, mkv %d" % (kind, len(na), len(nb)))
     if fr.audio_tracks(a) != fr.audio_tracks(b):
         why.append("audio tracks differ: mp4 %s, mkv %s" % (fr.audio_tracks(a), fr.audio_tracks(b)))
-    titles = lambda i, kind: sorted(((s.get("tags") or {}).get("language", ""), (s.get("tags") or {}).get("title", "")) for s in i["streams"] if s["codec_type"] == kind)
-    if titles(a, "audio") != titles(b, "audio"):
+    if track_labels(a, "audio") != track_labels(b, "audio"):
         why.append("audio titles or languages differ")
-    if [x[0] for x in titles(a, "subtitle")] != [x[0] for x in titles(b, "subtitle")]:
+    if [x[0] for x in track_labels(a, "subtitle")] != [x[0] for x in track_labels(b, "subtitle")]:
         why.append("subtitle languages differ")
     if len(a.get("chapters", [])) != len(b.get("chapters", [])):
         why.append("chapters: mp4 %d, mkv %d" % (len(a.get("chapters", [])), len(b.get("chapters", []))))

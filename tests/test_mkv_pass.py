@@ -39,6 +39,15 @@ def test_the_mp4_becomes_an_mkv_with_the_same_streams(tmp_path):
     assert mkv_pass.candidates(lib) == []
 
 
+def test_no_language_tag_and_und_are_the_same_label():
+    mp4 = {"streams": [{"codec_type": "audio", "tags": {"language": "und", "title": "Dub"}}, {"codec_type": "subtitle", "tags": {"language": "eng"}}]}
+    mkv = {"streams": [{"codec_type": "audio", "tags": {"title": "Dub"}}, {"codec_type": "subtitle", "tags": {"language": "eng"}}]}
+    assert mkv_pass.track_labels(mp4, "audio") == mkv_pass.track_labels(mkv, "audio")
+    assert mkv_pass.track_labels(mp4, "subtitle") == mkv_pass.track_labels(mkv, "subtitle")
+    mkv["streams"][0]["tags"]["language"] = "rus"
+    assert mkv_pass.track_labels(mp4, "audio") != mkv_pass.track_labels(mkv, "audio")
+
+
 @needs_ffmpeg
 def test_a_look_changes_nothing_and_a_source_beside_or_a_job_blocks_it(tmp_path):
     lib, mp4 = episode(tmp_path)
