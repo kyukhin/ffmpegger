@@ -4,7 +4,7 @@ through a small wrapper that passes --library; it can also be run by hand.
 
 The torrent's labels (set by the bot) say what to do, wherever it was downloaded:
     show:<name>       arrange it into series/<name>/sNN/ (arrange.py), --series for another folder
-    film[:<title>]    arrange it into films/<title>/
+    film[:<title>]    arrange it flat as films/<title>.<ext> (several videos: into films/<title>/)
     convert:<profile> queue a conversion, of the arranged season folders when it was arranged;
                       one label per profile
     ts                with convert: the time from the start in the corner (convert_eng.py --timestamp)
@@ -220,23 +220,29 @@ def queue(library, cfg, rel, name, is_dir, timestamp=False, redo=False, extra=()
                                            " over the results there" if redo else "", job_id, rel))
 
 
-def queue_film(library, cfg, folder, name, **kw):
-    """A film arranged into <films>/<category>/<Title>/: its one video is hard-linked as <Title>.<ext> in 0unsort/0web-film
-    (the converter names a result after its source) and the job is for that link. The results: web-film flat in
-    0conv/web/films/<category>, an in-place profile (film-orig, web-orig) next to the video, bmw in 0conv/bmw/films/<Title>,
-    where the flash looks for it. Any other profile, or a folder with more than one video, is queued as the folder."""
-    src = os.path.join(library, *folder.split("/"))
-    videos = [f for f in sorted(os.listdir(src)) if f.lower().endswith(VIDEO + (".mp4",)) and not f.endswith(".part")]
+def queue_film(library, cfg, source, name, is_dir=True, **kw):
+    """A film arranged flat as <films>/<category>/<Title>.<ext> (is_dir False), or into a folder <films>/<category>/<Title>/:
+    its one video is hard-linked as <Title>.<ext> in 0unsort/0web-film (the converter names a result after its source) and
+    the job is for that link. The results: web-film flat in 0conv/web/films/<category>, an in-place profile (film-orig,
+    web-orig) next to the video, bmw in 0conv/bmw/films/<Title>, where the flash looks for it. Any other profile, or a
+    folder with more than one video, is queued as the source itself."""
+    if is_dir:
+        src = os.path.join(library, *source.split("/"))
+        videos = [f for f in sorted(os.listdir(src)) if f.lower().endswith(VIDEO + (".mp4",)) and not f.endswith(".part")]
+        folder, title = source, posixpath.basename(source)
+    else:
+        videos = [posixpath.basename(source)]
+        folder, title = posixpath.dirname(source), posixpath.splitext(posixpath.basename(source))[0]
     inplace = cfg["profiles"][name].get("inplace")
     if len(videos) != 1 or not (name == "web-film" or inplace or name.startswith("bmw")):
-        return queue(library, cfg, folder, name, True, **kw)
-    title, parent = posixpath.basename(folder), posixpath.basename(posixpath.dirname(folder))
+        return queue(library, cfg, source, name, is_dir, **kw)
+    parent = posixpath.basename(posixpath.dirname(source))
     cat = parent if parent.startswith("0") else ""  # 0films, 0mult; "" in the layout without categories (films/<Title>)
     ext = os.path.splitext(videos[0])[1].lower()
     link = os.path.join(library, *WEB_STAGE.split("/"), title + ext)
     os.makedirs(os.path.dirname(link), exist_ok=True)
     if not os.path.exists(link):
-        os.link(os.path.join(src, videos[0]), link)
+        os.link(os.path.join(library, *folder.split("/"), videos[0]), link)
     out = (posixpath.join(WEB_OUT, cat).rstrip("/") if name == "web-film" else folder if inplace
            else posixpath.join(BMW_OUT, title))
     queue(library, cfg, posixpath.join(WEB_STAGE, title + ext), name, False, output=out, **kw)
@@ -303,9 +309,9 @@ def main(argv=None):
         arrange.save(library, record)
         log(library, "arranged %s: %d placed, %d there, %d not placed, into %s"
             % (rel, len(record["placed"]), len(record["there"]), len(record["unplaced"]) + len(record["clash"]),
-               ", ".join(record["folders"]) or "nothing"))
-        sources, arranged = [(f, True) for f in record["folders"]], True
-        if labels["flash"] and record["folders"]:
+               ", ".join(record["folders"] + record["files"]) or "nothing"))
+        sources, arranged = [(f, True) for f in record["folders"]] + [(f, False) for f in record["files"]], True
+        if labels["flash"] and (record["folders"] or record["files"]):
             if labels["film"] and not labels["show"]:
                 register_flash(library, "films", record["film"])
             else:
@@ -320,8 +326,8 @@ def main(argv=None):
     for name in names:
         for source, is_dir in sources:
             kw = dict(timestamp=a.timestamp or labels["ts"], redo=a.redo or labels["redo"], extra=a.arg)
-            if film and is_dir and not a.output:
-                queue_film(library, cfg, source, name, **kw)
+            if film and not a.output:
+                queue_film(library, cfg, source, name, is_dir, **kw)
                 continue
             out = a.output
             if not out and arranged and name.startswith("bmw") and series_dir.startswith("films/"):

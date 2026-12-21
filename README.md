@@ -17,7 +17,7 @@ Transmission done ──▶ enqueue.py ─┬─ arrange.py ──▶ series/<Sh
 |---|---|---|
 | `ffmpegger/convert_eng.py` | anywhere with Python 3.8+ and ffmpeg | converts one movie or a season folder |
 | `enqueue.py` | the torrent server | Transmission's script-torrent-done: by the torrent's labels (or its folder) arranges it and queues jobs |
-| `arrange.py` | the torrent server | hardlinks a download into `series/<Show>/s01/` or `films/<Title>/` |
+| `arrange.py` | the torrent server | hardlinks a download into `series/<Show>/s01/`, a film flat as `films/<Title>.<ext>` (several videos: `films/<Title>/`) |
 | `worker.py` | the desktop | takes jobs from the queue, runs `convert_eng.py`, files the result |
 | `bump.py` | the torrent server | puts waiting jobs at the front of the queue: `bump.py --library /mnt/lib SpongeBob.SquarePants/s02`, any text of the job's path; `--wait SECONDS --count N` waits for jobs of a download that has not finished. A raised job gets a 0 in front of its id (the worker takes the name that sorts first), raised jobs keep their order, one a worker has taken is not touched; the bot's hub knows the 0 and does not announce the raised job as a new one |
 | `ffmpegger/jobs.py` | both | the queue layout |
@@ -35,8 +35,8 @@ was downloaded:
 | Label | Does |
 |---|---|
 | `show:Better Call Saul` | arranges the episodes into `series/Better.Call.Saul/s01/`, `s02/`, … by `SxxEyy`; lectures numbered without a season (`Лекция #10`, `Lecture 10`, `1-Title`) into the season their folder names, else one season per folder of them |
-| `film` or `film:Rio (2011)` | arranges it into `films/Rio.2011/`, the title from the name when not given |
-| `convert:bmw` | queues a conversion with that profile, of each arranged season or film folder, else of the torrent itself; one label per profile |
+| `film` or `film:Rio (2011)` | arranges it flat as `films/Rio.2011.mkv`, its subtitles beside it (`Rio.2011.en.srt`), the title from the name when not given; a download of several videos goes into a folder `films/Rio.2011/` |
+| `convert:bmw` | queues a conversion with that profile, of each arranged season, film or film folder, else of the torrent itself; one label per profile |
 | `redo` | with `convert:`, the jobs get `-y`: convert again over the results already there (a result is replaced only when the new one is complete); without it a video converted before is skipped. For a folder already in the library: `enqueue.py --labels "convert:bmw-rus,ts,redo" PATH`, which the bot's `/tadd folder …` runs |
 | `ts` | (the `bmw` and `bmw-rus` profiles always have it; the label is for the other profiles) with `convert:`, the jobs get `--timestamp`: the time from the start of each video, `mm:ss` (`hh:mm:ss` for an hour or longer), in the top right corner of the result, white with a black outline, and under it a progress bar as wide as the clock: a grey track that a white fill grows over, empty at the start and full at the end (a video of unknown length gets no bar). `convert_eng.py` writes it as an ASS file with an event a second for the clock and one `\clip` animation for the fill, laid out for the picture's final size, and libass burns it in after the subtitles, so the worker needs no font file of its own. The result goes to the same folder: a video converted without it is not converted again (`-y` would) |
 | `mult`, `edu` | the category of the title (see below): a cartoon (film or show) or a lecture course; no label: a film or a show |
@@ -162,7 +162,7 @@ Two videos of a folder that would get one name keep theirs.
 In the library the words are joined by dots (`convert_eng.dotted`): spaces,
 brackets and commas become dots, and so does a dash between words, so
 `Rick and Morty - 301 - Pilot.mkv` is `Rick.and.Morty.301.Pilot.mkv` and a film
-goes into `films/Rio.2011/`. Apostrophes, underscores and dashes inside a word
+is `films/Rio.2011.mkv`. Apostrophes, underscores and dashes inside a word
 stay: `Cat's`, `Fargo_S01_E01`, `Spider-Man`.
 
 `cleanup-names.py` brings what is there already in line, the library and the

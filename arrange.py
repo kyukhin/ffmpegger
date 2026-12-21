@@ -5,9 +5,11 @@ keeps seeding from where it is and the library takes no extra space:
     arrange.py --library /mnt/lib --show "Better Call Saul" /mnt/lib/0unsort/BCS.S01-S02.1080p
         -> series/Better.Call.Saul/s01/..., series/Better.Call.Saul/s02/...
     arrange.py --library /mnt/lib --film /mnt/lib/0unsort/Rio.2011.1080p.BluRay.mkv
-        -> films/Rio.2011/Rio.2011.mkv
+        -> films/Rio.2011.mkv
 
 --series films/0series puts the shows there instead of series/, --films films/0mult the films there instead of films/.
+A film of one video lies flat as <films>/<Title>.<ext>, its subtitles and audio files beside it (<Title>.en.srt): a folder
+for one file holds nothing. A download of several videos (a trilogy) goes into a folder <films>/<Title>/.
 Episodes go to their season by SxxEyy in the file name, whatever the torrent's
 layout, or by a name like "Show - 301 - Title" in a folder that names season 3.
 Lectures and the like, numbered without a season (Лекция #10, Lecture 10,
@@ -102,7 +104,8 @@ def link(src, dst, record):
 
 
 def arrange(library, source, show=None, film=False, title=None, series="series", films="films"):
-    """Links the download into <series>/<show>/sNN/ or <films>/<title>/; returns the record."""
+    """Links the download into <series>/<show>/sNN/, or a film flat as <films>/<title>.<ext> (several videos: into
+    <films>/<title>/); returns the record: the season and film folders in "folders", a flat film in "files"."""
     library = os.path.realpath(library)
     source = os.path.realpath(source)
     src_rel = os.path.relpath(source, library).replace(os.sep, "/")
@@ -112,7 +115,7 @@ def arrange(library, source, show=None, film=False, title=None, series="series",
         raise ValueError("arrange either a show or a film")
     videos, subs, audio = files_of(source)
     record = {"id": jobs.new_id(src_rel + "|" + (show or "film")), "time": jobs.now(), "source": src_rel,
-              "placed": [], "there": [], "clash": [], "unplaced": [], "folders": [],
+              "placed": [], "there": [], "clash": [], "unplaced": [], "folders": [], "files": [],
               "_rel": lambda p: os.path.relpath(p, library).replace(os.sep, "/")}
 
     def add_subs(video_dst, matching):
@@ -208,15 +211,23 @@ def arrange(library, source, show=None, film=False, title=None, series="series",
                 record["folders"].append(record["_rel"](folder))
     else:
         record["film"] = title = dotted(safe(title or film_title(os.path.basename(source))))
-        record["where"] = films + "/" + title
-        folder = os.path.join(library, *films.split("/"), title)
-        for full, rel in videos:
-            dst = os.path.join(folder, library_name(os.path.basename(full)))
+        parent = os.path.join(library, *films.split("/"))
+        if len(videos) == 1:
+            # One video: flat, named after the film, its subtitles and audio files beside it
+            full = videos[0][0]
+            dst = os.path.join(parent, title + os.path.splitext(full)[1].lower())
+            record["where"] = record["_rel"](dst)
             link(full, dst, record)
-            if len(videos) == 1:
+            if os.path.samefile(full, dst):  # placed now or there before; a clash (another file of that name) is not ours
                 add_subs(dst, subs + audio)
-        if videos:
-            record["folders"].append(record["_rel"](folder))
+                record["files"].append(record["_rel"](dst))
+        else:
+            record["where"] = films + "/" + title
+            folder = os.path.join(parent, title)
+            for full, rel in videos:
+                link(full, os.path.join(folder, library_name(os.path.basename(full))), record)
+            if videos:
+                record["folders"].append(record["_rel"](folder))
     record["folders"].sort()
     del record["_rel"]
     return record
@@ -232,8 +243,8 @@ def main(argv=None):
     p.add_argument("--library", required=True, help="library root on this server")
     kind = p.add_mutually_exclusive_group(required=True)
     kind.add_argument("--show", help="the show's name: its folder in --series")
-    kind.add_argument("--film", action="store_true", help="a film: <films>/<title>/")
-    p.add_argument("--title", help="the film's folder, default from the download's name: Rio (2011), as Rio.2011")
+    kind.add_argument("--film", action="store_true", help="a film: <films>/<title>.<ext>, several videos: <films>/<title>/")
+    p.add_argument("--title", help="the film's name, default from the download's name: Rio (2011), as Rio.2011")
     p.add_argument("--series", default="series", help="the shows' folder in the library, default series")
     p.add_argument("--films", default="films", help="the films' folder in the library, default films")
     p.add_argument("source", help="the finished torrent, a folder or a file")
@@ -248,7 +259,9 @@ def main(argv=None):
         for f in record[key]:
             print("%-8s %s" % (key, f))
     print("folders:", ", ".join(record["folders"]) or "none")
-    return 0 if record["folders"] else 1
+    if record["files"]:
+        print("files:", ", ".join(record["files"]))
+    return 0 if record["folders"] or record["files"] else 1
 
 
 if __name__ == "__main__":

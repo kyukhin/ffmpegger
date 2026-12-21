@@ -148,9 +148,9 @@ def test_labels(tmp_path, monkeypatch):
     # A film with its own title, arranged and converted
     monkeypatch.setenv("TR_TORRENT_LABELS", "film:Rio (2011),convert:web")
     assert enqueue.main(args) == 0
-    assert os.path.exists(str(lib / "films" / "Rio.2011" / "Rio.2011.mkv")) and os.path.exists(movie)
-    assert ("films/Rio.2011", "0conv/web/films/Rio.2011") in [(j["path"], j["output"])
-                                                                   for _, j in jobs.listing(str(lib), "queue")]
+    assert os.path.exists(str(lib / "films" / "Rio.2011.mkv")) and os.path.exists(movie)  # flat: one video
+    assert ("films/Rio.2011.mkv", "0conv/web/films") in [(j["path"], j["output"])
+                                                         for _, j in jobs.listing(str(lib), "queue")]
 
     # A label that is not ours: the profile folder decides, as before
     touch(lib / "0unsort" / "0web" / "Kids" / "Kids.S01E01.mkv")

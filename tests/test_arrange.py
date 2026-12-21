@@ -1,4 +1,4 @@
-"""arrange.py: hardlinks from a download into series/<show>/sNN/ and films/<title>/."""
+"""arrange.py: hardlinks from a download into series/<show>/sNN/, a film flat as films/<title>.<ext>."""
 
 import json
 import os
@@ -87,13 +87,34 @@ def test_film(tmp_path):
     lib = tmp_path / "lib"
     movie = touch(lib / "0unsort" / "Rio.2011.1080p.BluRay.x264.mkv")
     r = arrange.arrange(str(lib), movie, film=True)
-    assert r["folders"] == ["films/Rio.2011"] and r["where"] == "films/Rio.2011"
+    # One video lies flat, named after the film: a folder for one file holds nothing
+    assert r["files"] == ["films/Rio.2011.mkv"] and r["folders"] == [] and r["where"] == "films/Rio.2011.mkv"
     folder = lib / "0unsort" / "Big.Fish.2003.1080p"
     touch(folder / "Big.Fish.2003.1080p.mkv")
     touch(folder / "Subs" / "2_English.srt")
     arrange.arrange(str(lib), str(folder), film=True)
-    assert tree(lib / "films") == ["Big.Fish.2003/Big.Fish.2003.en.srt", "Big.Fish.2003/Big.Fish.2003.mkv",
-                                   "Rio.2011/Rio.2011.mkv"]
+    assert tree(lib / "films") == ["Big.Fish.2003.en.srt", "Big.Fish.2003.mkv", "Rio.2011.mkv"]
+    again = arrange.arrange(str(lib), movie, film=True)  # the same download once more: there, still ours
+    assert again["there"] == ["films/Rio.2011.mkv"] and again["files"] == ["films/Rio.2011.mkv"]
+
+
+def test_a_film_whose_name_is_taken_is_not_ours(tmp_path):
+    lib = tmp_path / "lib"
+    touch(lib / "films" / "Rio.2011.mkv")  # another release of it, there before
+    movie = touch(lib / "0unsort" / "Rio.2011.720p.WEB.mkv")
+    r = arrange.arrange(str(lib), movie, film=True)
+    assert r["clash"] == ["films/Rio.2011.mkv"] and r["files"] == [] and r["folders"] == []
+    assert arrange.main(["--library", str(lib), "--film", movie]) == 1  # nothing to convert
+
+
+def test_a_film_of_several_videos_keeps_its_folder(tmp_path):
+    lib = tmp_path / "lib"
+    pack = lib / "0unsort" / "Trilogy.Pack"
+    touch(pack / "Part.One.2001.mkv")
+    touch(pack / "Part.Two.2002.mkv")
+    r = arrange.arrange(str(lib), str(pack), film=True, title="Trilogy", films="films/0films")
+    assert r["folders"] == ["films/0films/Trilogy"] and r["files"] == [] and r["where"] == "films/0films/Trilogy"
+    assert tree(lib / "films") == ["0films/Trilogy/Part.One.2001.mkv", "0films/Trilogy/Part.Two.2002.mkv"]
 
 
 def test_names_lose_release_junk(tmp_path):
